@@ -6,7 +6,7 @@ Aplicación estática para estudiar vocabulario por frecuencia, con selección d
 
 1. Sube `index.html`, `styles.css`, `app.js` y `tests.js` a la raíz del repositorio.
 2. Conserva la carpeta `data` y su archivo `languages.json`.
-3. Coloca el TSV enriquecido de francés en `data/vocabulaire-enriched.tsv`.
+3. Coloca el TSV enriquecido de francés dentro de `data/`. La aplicación prueba automáticamente `vocabulaire-enriched.tsv`, `fr-frequency-enriched.tsv` y `fr-frequency-enriched-structured.tsv`, en ese orden. Si utilizas otro nombre, actualiza `file` en `data/languages.json`.
 4. En **Settings → Pages**, selecciona `Deploy from a branch`, rama `main` y carpeta `/ (root)`.
 5. Guarda los cambios. La aplicación lee `data/languages.json`, carga el idioma predeterminado y muestra un desplegable para cambiar de idioma.
 
@@ -38,11 +38,23 @@ Cada idioma se configura en `data/languages.json`. El TSV correspondiente se gua
 
 En ese ejemplo, el segundo TSV se guardaría como `data/en.tsv`. El desplegable se genera automáticamente a partir de `languages.json`; no hay que modificar `app.js` al añadir idiomas.
 
-Cada TSV usa una fila de cabecera. Las columnas reconocidas son `rank`, `lemma`, `per_million`/`frequency`, `pronunciation`, `pos`, `es`, `en`, `definition`/`definition_fr`, `level` y `cefr_source`. Las columnas lingüísticas pueden quedar vacías si no hay datos. `es` y `en` representan traducciones al español y al inglés.
+Cada TSV usa una fila de cabecera. Las columnas reconocidas son `rank` (opcional), `lemma`/`word`/`mot`/`term`, `per_million`/`frequency`, `pronunciation`, `pos`, `es`, `en`, `definition`/`definition_fr`, `level` y `cefr_source`. Si no hay columna de rango, la aplicación asigna la posición de cada fila. Las columnas lingüísticas pueden quedar vacías si no hay datos. `es` y `en` representan traducciones al español y al inglés.
 
-El progreso se guarda en el navegador con una clave distinta por idioma. El progreso francés de las versiones anteriores se migra automáticamente al nuevo sistema; no hace falta volver a importarlo. Las copias JSON también incluyen el identificador de idioma y solo pueden restaurarse cuando ese idioma está seleccionado.
+El progreso se guarda en el navegador con una clave distinta por idioma. El progreso francés de las versiones anteriores se migra automáticamente al nuevo sistema; no hace falta volver a importarlo. **Exportar copia completa** descarga un único JSON con el progreso de todos los idiomas guardados en ese navegador. **Restaurar copia** recupera todos los idiomas del archivo, aunque no estén seleccionados en ese momento; los idiomas que no estén configurados todavía conservan su progreso y lo recuperarán cuando se añadan a `languages.json`. También se admiten las copias antiguas de un solo idioma (v4) y los arrays JSON anteriores.
 
-Los textos del test inicial que vienen incluidos son franceses. Para añadir textos de otro idioma, `tests.js` puede definir `window.PLACEMENT_TEXTS_BY_LANGUAGE` con el código del idioma como clave y los niveles A1-C2 en su interior. Cuando no hay textos configurados para un idioma, el test se desactiva para evitar mostrar textos franceses por error.
+### Diagnóstico inicial
+
+El test no pide al usuario que elija su nivel. En francés presenta seis etapas consecutivas (A1, A2, B1, B2, C1 y C2), con dos lecturas y seis preguntas de significado en contexto por etapa. Se necesitan al menos 5 aciertos de 6 para avanzar. Si se obtienen 3 o 4 aciertos, se presenta una comprobación adicional de cuatro preguntas del mismo nivel; entonces se necesitan 7 aciertos sumando las dos rondas. Con 0-2 aciertos se detiene directamente.
+
+Al aplicar el resultado, clasifica automáticamente todas las palabras del TSV con nivel CEFR:
+
+- Niveles inferiores al último superado: `known` (dominadas).
+- Último nivel superado: `learning` (conocidas, pendientes de consolidación).
+- Primer nivel no superado y niveles superiores: `new` (no conocidas).
+
+Si no se supera A1, todos los niveles quedan como `new`. Si se supera C2, C2 queda como `learning` y los niveles inferiores como `known`. Las palabras `ignored` y las que no tienen nivel CEFR no se modifican. Antes de aplicar, se muestra un resumen y se pide confirmación. Los estados resultantes se guardan en localStorage y quedan incluidos en la copia JSON multidioma.
+
+El banco de preguntas y las lecturas francesas están definidos en `tests.js` mediante `window.PLACEMENT_TEXTS`, `window.PLACEMENT_QUIZ` y `window.PLACEMENT_RECHECK`. Para añadir otro idioma hay que definir también `window.PLACEMENT_TEXTS_BY_LANGUAGE`, `window.PLACEMENT_QUIZ_BY_LANGUAGE` y `window.PLACEMENT_RECHECK_BY_LANGUAGE` con las seis etapas. Si no existen ambos recursos completos, el test se desactiva para ese idioma.
 
 ## Enriquecer el TSV
 
@@ -101,7 +113,7 @@ Antes de redistribuir un TSV enriquecido, conserva las atribuciones y comprueba 
 
 - La lista de idiomas y las rutas de sus TSV se configuran en `data/languages.json`.
 - El progreso se guarda en `localStorage` con una clave independiente por idioma.
-- Usa `Exportar copia` para descargar un JSON del idioma seleccionado y `Importar copia` para restaurarlo.
+- Usa `Exportar copia completa` para descargar un único JSON de todos los idiomas y `Restaurar copia` para recuperarlos.
 - Los datos no se sincronizan entre navegadores ni dispositivos.
 
 ## Conjugaciones

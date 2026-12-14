@@ -14,6 +14,8 @@
   const STORAGE_KEY = "vocabulaire_fr_v3";
   const LEGACY_KEYS = ["vocabulaire_fr_v2", "vocabulaire_fr_v1"];
   const PAGE_SIZE = 60;
+  // TSV enriquecido publicado junto a la aplicación en GitHub Pages.
+  const DEFAULT_TSV_URL = "data/vocabulaire-enriched.tsv";
   const DAY = 24 * 60 * 60 * 1000;
 
   const state = {
@@ -146,14 +148,14 @@
     button.title = state.dirty ? "Hay cambios sin exportar" : "No hay cambios desde la última exportación";
   }
 
-  function save() {
+  function save({ markDirty = true } = {}) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.words));
     } catch (error) {
       // No interrumpimos el uso por errores de cuota o almacenamiento privado.
       console.warn("No se pudo guardar en el navegador:", error);
     }
-    state.dirty = true;
+    if (markDirty) state.dirty = true;
     updateExportButton();
   }
 
@@ -296,6 +298,38 @@
     }).filter((word) => word && word.lemma);
   }
 
+  function mergeVocabulary(imported, { markDirty = true } = {}) {
+    const previous = new Map(state.words.map((word) => [normalize(word.lemma), word]));
+    const importedLemmas = new Set(imported.map((word) => normalize(word.lemma)));
+
+    state.words = imported.map((word) => {
+      const saved = previous.get(normalize(word.lemma));
+      if (!saved) return word;
+      return {
+        ...word,
+        ...saved,
+        rank: word.rank,
+        freq: word.freq,
+        level: word.level || saved.level,
+        cefr_source: word.cefr_source || saved.cefr_source || "",
+        // Los datos lingüísticos del TSV publicado prevalecen si están presentes.
+        es: word.es || saved.es,
+        en: word.en || saved.en,
+        definition_fr: word.definition_fr || saved.definition_fr
+      };
+    });
+
+    // Conserva también las palabras añadidas manualmente que no figuran en el TSV.
+    for (const word of previous.values()) {
+      if (!importedLemmas.has(normalize(word.lemma))) state.words.push(word);
+    }
+
+    state.words.sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity));
+    state.page = 0;
+    save({ markDirty });
+    renderAll();
+  }
+
   $("tsv").addEventListener("change", async (event) => {
     const file = event.target.files[0];
     if (!file) return;
@@ -303,29 +337,7 @@
     try {
       const imported = parseDelimitedFile(await file.text());
       if (!imported.length) throw new Error("No se encontraron palabras en el archivo.");
-
-      const previous = new Map(state.words.map((word) => [normalize(word.lemma), word]));
-      state.words = imported.map((word) => {
-        const saved = previous.get(normalize(word.lemma));
-        if (!saved) return word;
-        return {
-          ...word,
-          ...saved,
-          rank: word.rank,
-          // El nivel recién importado prevalece sobre la clasificación antigua.
-          level: word.level || saved.level,
-          cefr_source: word.cefr_source || saved.cefr_source || "",
-          freq: word.freq,
-          es: saved.es || word.es,
-          en: saved.en || word.en,
-          definition_fr: saved.definition_fr || word.definition_fr
-        };
-      });
-
-      state.words.sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity));
-      state.page = 0;
-      save();
-      renderAll();
+      mergeVocabulary(imported);
       alert(`Importadas ${imported.length.toLocaleString("es-ES")} palabras. Se ha conservado el progreso existente.`);
     } catch (error) {
       alert(`Error al importar: ${error.message}`);
@@ -333,6 +345,22 @@
       event.target.value = "";
     }
   });
+
+  async function loadDefaultVocabulary() {
+    try {
+      const response = await fetch(DEFAULT_TSV_URL, { cache: "no-cache" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const imported = parseDelimitedFile(await response.text());
+      if (!imported.length) throw new Error("El TSV está vacío o no tiene un formato válido.");
+      mergeVocabulary(imported, { markDirty: false });
+      console.info(`TSV publicado cargado: ${imported.length} palabras.`);
+    } catch (error) {
+      console.warn(`No se pudo cargar ${DEFAULT_TSV_URL}. Puedes importar el TSV manualmente.`, error);
+      if (!state.words.length) {
+        $("tablearea").innerHTML = '<div class="empty">No se ha podido cargar el vocabulario publicado. Comprueba que existe <code>data/vocabulaire-enriched.tsv</code> en el repositorio o importa el TSV manualmente.</div>';
+      }
+    }
+  }
 
   // ------------------------------------------------------------------------
   // Vocabulario, filtros, tabla y fichas
@@ -968,4 +996,5 @@
   loadSavedData();
   renderAll();
   populateTestTextChoices();
+  loadDefaultVocabulary();
 })();

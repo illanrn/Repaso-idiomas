@@ -55,14 +55,16 @@
     "aucune chaque plusieurs tout toute tous toutes"
   ).split(/\s+/));
 
-  // Rangos orientativos, no equivalencias oficiales del MCER. Se calculan a
-  // partir de la posición de frecuencia cuando el TSV no trae nivel propio.
+  // Clasificación de respaldo para palabras ausentes de FLELex.
+  // El TSV enriquecido lleva el nivel FLELex cuando existe; estos tramos
+  // solo se usan para lemas sin correspondencia en esa fuente.
+  // Para una lista de 10.000 palabras: 500 / 500 / 1.000 / 2.000 / 3.000 / resto.
   const LEVEL_LIMITS = [
-    [1150, "A1"],
-    [1700, "A2"],
-    [2400, "B1"],
-    [2700, "B2"],
-    [3200, "C1"],
+    [500, "A1"],
+    [1000, "A2"],
+    [2000, "B1"],
+    [4000, "B2"],
+    [7000, "C1"],
     [Infinity, "C2"]
   ];
 
@@ -260,6 +262,7 @@
     const enIndex = column("en", "english", "translation_en");
     const definitionIndex = column("definition_fr", "definition", "définition", "definition_french");
     const levelIndex = column("level", "cefr", "cefr_level", "niveau");
+    const cefrSourceIndex = column("cefr_source", "level_source", "source_cefr");
 
     const hasHeader = rankIndex >= 0 && lemmaIndex >= 0;
     if (!hasHeader) {
@@ -283,6 +286,7 @@
         en: enIndex >= 0 ? cells[enIndex] : "",
         definition_fr: definitionIndex >= 0 ? cells[definitionIndex] : "",
         level: levelIndex >= 0 ? cells[levelIndex] : "",
+        cefr_source: cefrSourceIndex >= 0 ? cells[cefrSourceIndex] : "",
         status: "new",
         due: 0,
         interval: 0,
@@ -308,7 +312,9 @@
           ...word,
           ...saved,
           rank: word.rank,
-          level: saved.level || word.level,
+          // El nivel recién importado prevalece sobre la clasificación antigua.
+          level: word.level || saved.level,
+          cefr_source: word.cefr_source || saved.cefr_source || "",
           freq: word.freq,
           es: saved.es || word.es,
           en: saved.en || word.en,

@@ -4,32 +4,68 @@ Aplicación estática para estudiar vocabulario francés a partir de una lista d
 
 ## Publicar en GitHub Pages
 
-1. Crea un repositorio de GitHub.
-2. Sube estos cuatro archivos a la raíz del repositorio:
-   - `index.html`
-   - `styles.css`
-   - `app.js`
-   - `tests.js`
-3. En **Settings → Pages**, selecciona `Deploy from a branch`, la rama `main` y la carpeta `/ (root)`.
-4. Guarda los cambios. GitHub Pages publicará la aplicación en la URL del repositorio.
+1. Sube `index.html`, `styles.css`, `app.js` y `tests.js` a la raíz del repositorio.
+2. En **Settings → Pages**, selecciona `Deploy from a branch`, rama `main` y carpeta `/ (root)`.
+3. Guarda los cambios. No hay compilación, Node, backend ni claves API.
 
-No hay compilación, Node, backend ni claves API. Los cuatro archivos deben permanecer juntos en la misma carpeta.
+## Enriquecer el TSV
+
+El script `enrich_french_tsv.py` crea un TSV con estas columnas adicionales:
+
+- `es`: traducción al español (FreeDict francés-español).
+- `en`: traducción al inglés (FreeDict francés-inglés).
+- `definition_fr`: definición breve en francés (Wiktionnaire, mediante API por lotes).
+- `level`: nivel CEFR A1-C2.
+- `cefr_source`: procedencia del nivel.
+
+No descarga el volcado completo de Wiktionary. Consulta su API por lotes y guarda las definiciones en una caché local, por lo que las ejecuciones posteriores reutilizan lo ya descargado.
+
+### Ejecución en Windows
+
+Pon el script y el TSV en la misma carpeta. En el Explorador de Windows, abre esa carpeta, escribe `cmd` en la barra de direcciones y pulsa Enter. Ejecuta:
+
+```powershell
+py enrich_french_tsv.py fr-frequency.tsv
+```
+
+Sustituye `fr-frequency.tsv` por el nombre real del TSV. El resultado será `fr-frequency-enriched.tsv` en la misma carpeta.
+
+El script solo utiliza la biblioteca estándar de Python. Necesita conexión a Internet durante la primera ejecución. Los diccionarios y la caché se guardan en `vocabulaire-dictionaries-cache`.
+
+Si estabas ejecutando la versión anterior del script, interrúmpela con `Ctrl+C` antes de sustituir el archivo. La versión anterior descarga el volcado completo de Wiktionary y no debe continuar.
+
+## Asignación de niveles CEFR
+
+El script descarga **FLELex-CRF**, recurso léxico de francés como lengua extranjera de CENTAL/UCLouvain. Para cada lema asigna el primer nivel (A1, A2, B1, B2, C1 o C2) en el que FLELex registra una frecuencia mayor que cero. Es el criterio de primera aparición utilizado también por el analizador léxico de FLELex.
+
+Cuando un lema no aparece en FLELex, se aplica este respaldo por posición en la lista de frecuencia de 10.000 palabras:
+
+| Rango | Nivel asignado |
+|---:|:---:|
+| 1-500 | A1 |
+| 501-1.000 | A2 |
+| 1.001-2.000 | B1 |
+| 2.001-4.000 | B2 |
+| 4.001-7.000 | C1 |
+| 7.001-10.000 | C2 |
+
+Este método garantiza que todas las palabras tengan nivel. `cefr_source` distingue los niveles procedentes de FLELex de los asignados por el rango de frecuencia.
+
+## Fuentes y atribución
+
+- **FLELex-CRF:** CENTAL/UCLouvain, *A CEFR-graded lexical resource for French as a foreign language*. Datos de frecuencia por nivel A1-C2 y lemas. [Página del recurso](https://cental.uclouvain.be/cefrlex/flelex/) · [Descargas](https://cental.uclouvain.be/cefrlex/flelex/download/). Licencia indicada por el proyecto: CC BY-NC-SA 4.0. Cita: François, Gala, Watrin & Fairon (2014), *FLELex: a graded lexical resource for French foreign learners*.
+- **FreeDict:** diccionarios francés-español y francés-inglés. Consulta la licencia y atribución incluidas en cada paquete descargado.
+- **Wiktionnaire:** definiciones francesas consultadas mediante la API de Wikimedia; el contenido está sujeto a las condiciones de reutilización de Wiktionary (CC BY-SA, con atribución y compartir bajo la misma licencia).
+
+Antes de redistribuir un TSV enriquecido, conserva las atribuciones y comprueba las condiciones de cada fuente. En particular, FLELex-CRF está sujeto a una licencia no comercial.
 
 ## Datos y copias
 
-- Importa una lista TSV desde la propia aplicación.
+- Importa el TSV enriquecido desde la aplicación.
 - El progreso se guarda en `localStorage` del navegador.
 - Usa `Exportar copia` para descargar un JSON y `Importar copia` para restaurarlo.
 - Los datos no se sincronizan entre navegadores ni dispositivos.
 
-## Niveles MCER
-
-El MCER no prescribe un número oficial de palabras para A1-C2. La aplicación asigna un nivel orientativo según el rango de frecuencia de cada lema: A1 hasta el puesto 1.150, A2 hasta 1.700, B1 hasta 2.400, B2 hasta 2.700, C1 hasta 3.200 y C2 para el resto.
-
-Los umbrales son una simplificación práctica inspirada en los resultados de Milton y Alexiou (2009), que estimaron tamaños de vocabulario francés de aproximadamente 1.160 (A1), 1.650 (A2), 2.422 (B1), 2.630 (B2), 3.212 (C1) y 3.525 (C2), dentro de un test de los 5.000 lemas más frecuentes. No son equivalencias exactas entre el rango de una lista y el nivel de un estudiante. Los grupos estudiados se solapan y el propio estudio presenta las cifras como indicativas.
-
-Referencia: James Milton & Thomaï Alexiou, *Vocabulary Size and the Common European Framework of Reference in Languages* (2009), resumido en su artículo de 2010, [PDF](https://www.enl.auth.gr/gala/14th/papers/english%20papers/milton%26alexiou.pdf).
-
 ## Conjugaciones
 
-La aplicación intenta reconocer algunas formas frecuentes e infinitivos regulares para asociarlos a la ficha del verbo. Es una heurística local, no un lematizador lingüístico completo. Puede fallar con verbos irregulares, cambios ortográficos y formas ambiguas. Para una cobertura fiable haría falta incorporar un lematizador francés con licencia compatible.
+La aplicación intenta reconocer formas verbales frecuentes y asociarlas a la ficha del infinitivo. La heurística es local y no equivale a un lematizador completo; puede fallar con verbos irregulares, cambios ortográficos y formas ambiguas.

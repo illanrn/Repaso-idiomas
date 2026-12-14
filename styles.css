@@ -232,3 +232,16 @@ tbody tr:hover { background: #fafbff; }
   .placement-options { grid-template-columns: 1fr; }
   .placement-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Diagnóstico por selección de vocabulario */
+.placement-readings { grid-template-columns: 1fr; }
+.placement-reading-long { max-width: 100%; }
+.placement-reading-long p { font-size: 15px; line-height: 2; }
+.placement-word { display: inline; border: 0; border-radius: 4px; padding: 1px 2px; margin: 0 1px; color: var(--blue); background: transparent; font: inherit; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.placement-word:hover { background: var(--line); }
+.placement-word.is-unknown { color: var(--red); background: #fde8e8; text-decoration: line-through; }
+.placement-word-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.placement-word-stats div { display: flex; flex-direction: column; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
+.placement-word-stats strong { font-size: 22px; }
+.placement-word-stats span { color: var(--muted); font-size: 12px; }
+@media (max-width: 600px) { .placement-word-stats { grid-template-columns: 1fr; } }

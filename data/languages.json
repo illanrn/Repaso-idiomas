@@ -1,0 +1,11 @@
+{
+  "defaultLanguage": "fr",
+  "languages": [
+    {
+      "id": "fr",
+      "name": "Français",
+      "locale": "fr-FR",
+      "file": "data/vocabulaire-enriched.tsv"
+    }
+  ]
+}

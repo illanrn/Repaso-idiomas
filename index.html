@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6f9">
-  <title>Vocabulaire — francés por frecuencia</title>
+  <title>Vocabulaire — vocabulario por idiomas</title>
   <link rel="stylesheet" href="styles.css">
   <script src="tests.js" defer></script>
   <script src="app.js" defer></script>
@@ -13,14 +13,20 @@
   <main class="shell">
     <header class="top">
       <div class="brand">
-        <div class="logo">FR</div>
+        <div class="logo" id="languageLogo">FR</div>
         <div>
           <h1>Vocabulaire</h1>
-          <p>Francés · frecuencia y repetición espaciada</p>
+          <p id="languageSubtitle">Cargando idiomas…</p>
         </div>
       </div>
 
       <div class="actions">
+        <label class="language-picker" for="languageSelect">
+          Idioma
+          <select class="field" id="languageSelect" aria-label="Seleccionar idioma" disabled>
+            <option value="">Cargando…</option>
+          </select>
+        </label>
         <label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label>
         <label class="btn" for="backup">Importar copia<input class="file" id="backup" type="file" accept=".json"></label>
         <button class="btn" id="export" disabled>Exportar copia</button>
@@ -75,7 +81,7 @@
         <label class="tag"><input type="checkbox" id="hideFunction" checked> Ocultar palabras funcionales</label>
       </div>
 
-      <div id="tablearea"><div class="empty">Importa el TSV de frecuencia para empezar.</div></div>
+      <div id="tablearea"><div class="empty">Cargando vocabulario publicado…</div></div>
       <div class="pagination hidden" id="pagination">
         <span id="pageinfo"></span>
         <div><button class="btn" id="prev">Anterior</button> <button class="btn" id="next">Siguiente</button></div>

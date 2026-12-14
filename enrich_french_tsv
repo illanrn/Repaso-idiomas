@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Enrich a French frequency TSV with offline dictionaries (no LLM/API).
+
+Usage:
+  python enrich_french_tsv.py fr-frequency.tsv
+
+Downloads FreeDict French-Spanish and French-English StarDict dictionaries,
+plus the French Wiktionary Wiktextract JSONL dump. Writes
+fr-frequency-enriched.tsv next to the input file.
+"""
+import csv, gzip, html, io, json, re, sys, tarfile, urllib.request, unicodedata
+from pathlib import Path
+
+URLS = {
+    'es': 'https://download.freedict.org/dictionaries/fra-spa/2026.12.07/freedict-fra-spa-2026.12.07.stardict.tar.xz',
+    'en': 'https://download.freedict.org/dictionaries/fra-eng/0.4.1/freedict-fra-eng-0.4.1.stardict.tar.xz',
+    'frwiki': 'https://kaikki.org/frwiktionary/raw-wiktextract-data.jsonl.gz',
+}
+
+def key(s):
+    s = unicodedata.normalize('NFKD', str(s or '').lower())
+    s = ''.join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9'’-]", '', s.replace('’', "'"))
+
+def download(url, dest):
+    if dest.exists() and dest.stat().st_size > 1000:
+        return dest
+    print('Descargando', url)
+    req = urllib.request.Request(url, headers={'User-Agent':'Vocabulaire local dictionary builder/1.0'})
+    with urllib.request.urlopen(req, timeout=90) as r, dest.open('wb') as f:
+        total = int(r.headers.get('Content-Length', 0) or 0); done = 0
+        while True:
+            chunk = r.read(1024 * 1024)
+            if not chunk: break
+            f.write(chunk); done += len(chunk)
+            if total: print(f'  {done/total:.0%}', end='\r')
+    print()
+    return dest
+
+def clean_markup(s):
+    s = re.sub(r'<br\s*/?>', '; ', s, flags=re.I)
+    s = re.sub(r'</(?:p|div|li)>', '; ', s, flags=re.I)
+    s = re.sub(r'<[^>]+>', ' ', s)
+    s = html.unescape(s)
+    return re.sub(r'\s+', ' ', s).strip(' ;\t\n')
+
+def stardict_map(archive_path):
+    """Read .ifo/.idx/.dict.dz from a FreeDict StarDict archive."""
+    with tarfile.open(archive_path, 'r:*') as tar:
+        names = tar.getnames()
+        idx_name = next((n for n in names if n.endswith('.idx')), None)
+        dict_name = next((n for n in names if n.endswith('.dict.dz') or n.endswith('.dict')), None)
+        if not idx_name or not dict_name:
+            raise RuntimeError(f'No encuentro .idx/.dict en {archive_path.name}: {names[:8]}')
+        idx = tar.extractfile(idx_name).read()
+        raw = tar.extractfile(dict_name).read()
+    data = gzip.decompress(raw) if dict_name.endswith('.dz') else raw
+    out = {}
+    pos = 0
+    while pos < len(idx):
+        end = idx.find(b'\0', pos)
+        if end < 0 or end + 9 > len(idx): break
+        head = idx[pos:end].decode('utf-8', 'replace')
+        offset = int.from_bytes(idx[end+1:end+5], 'big')
+        length = int.from_bytes(idx[end+5:end+9], 'big')
+        entry = clean_markup(data[offset:offset+length].decode('utf-8', 'replace'))
+        if head and entry:
+            k = key(head)
+            if k:
+                out.setdefault(k, [])
+                if entry not in out[k]: out[k].append(entry)
+        pos = end + 9
+    return {k: ' / '.join(v[:4])[:700] for k, v in out.items()}
+
+def wiktionary_definitions(path):
+    """Extract French glosses for French lemmas from Wiktextract JSONL."""
+    out = {}
+    print('Procesando definiciones francesas (el archivo descomprimido ocupa varios GB)…')
+    with gzip.open(path, 'rt', encoding='utf-8', errors='replace') as f:
+        for line in f:
+            try: obj = json.loads(line)
+            except Exception: continue
+            if obj.get('lang_code') != 'fr' and obj.get('lang') not in ('Français', 'français'):
+                continue
+            word = obj.get('word')
+            if not word: continue
+            glosses = []
+            for sense in obj.get('senses') or []:
+                for g in sense.get('glosses') or sense.get('raw_glosses') or []:
+                    g = clean_markup(str(g))
+                    if g and g not in glosses: glosses.append(g)
+            if glosses:
+                k = key(word)
+                if k and k not in out: out[k] = ' ; '.join(glosses[:3])[:700]
+    return out
+
+def main():
+    if len(sys.argv) < 2:
+        print('Uso: python enrich_french_tsv.py fr-frequency.tsv'); raise SystemExit(2)
+    source = Path(sys.argv[1]).expanduser().resolve()
+    if not source.exists(): raise SystemExit(f'No existe: {source}')
+    cache = source.parent / 'vocabulaire-dictionaries-cache'; cache.mkdir(exist_ok=True)
+    es_path = download(URLS['es'], cache/'freedict-fra-spa.tar.xz')
+    en_path = download(URLS['en'], cache/'freedict-fra-eng.tar.xz')
+    fr_path = download(URLS['frwiki'], cache/'frwiktionary.jsonl.gz')
+    print('Leyendo diccionarios bilingües…')
+    es = stardict_map(es_path); en = stardict_map(en_path)
+    fr = wiktionary_definitions(fr_path)
+    print(f'Entradas: ES {len(es):,} · EN {len(en):,} · definiciones FR {len(fr):,}')
+    with source.open('r', encoding='utf-8-sig', newline='') as f:
+        sample = f.readline(); delim = '\t' if '\t' in sample else ','; f.seek(0)
+        reader = csv.DictReader(f, delimiter=delim)
+        rows = list(reader)
+    if not rows: raise SystemExit('El TSV está vacío o no tiene cabecera.')
+    fields = list(rows[0].keys())
+    for col in ('es', 'en', 'definition_fr'):
+        if col not in fields: fields.append(col)
+    matched = {'es':0,'en':0,'definition_fr':0}
+    for row in rows:
+        lemma = row.get('lemma') or row.get('word') or row.get('mot') or ''
+        k = key(lemma)
+        for col, dictionary in (('es',es),('en',en),('definition_fr',fr)):
+            if not row.get(col):
+                value = dictionary.get(k, '')
+                if value:
+                    row[col] = value; matched[col] += 1
+    target = source.with_name(source.stem + '-enriched.tsv')
+    with target.open('w', encoding='utf-8-sig', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=fields, delimiter='\t', extrasaction='ignore')
+        writer.writeheader(); writer.writerows(rows)
+    print('\nResultado:', target)
+    print('Cobertura añadida:', ', '.join(f'{k}: {v:,}/{len(rows):,}' for k,v in matched.items()))
+    print('Las traducciones son entradas de diccionario: puede haber varios sentidos y algunas palabras no tendrán equivalencia.')
+    print('Licencias: FreeDict y Wiktionary tienen condiciones de atribución/compartición; conserva los créditos de las fuentes.')
+
+if __name__ == '__main__': main()

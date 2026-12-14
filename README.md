@@ -1,23 +1,58 @@
 # Vocabulaire
 
-Aplicación estática para estudiar vocabulario francés a partir de una lista de frecuencia.
+Aplicación estática para estudiar vocabulario por frecuencia, con selección de idioma y progreso independiente para cada uno.
 
 ## Publicar en GitHub Pages
 
 1. Sube `index.html`, `styles.css`, `app.js` y `tests.js` a la raíz del repositorio.
-2. Crea una carpeta `data` y coloca dentro el TSV enriquecido con el nombre exacto `vocabulaire-enriched.tsv`.
-3. En **Settings → Pages**, selecciona `Deploy from a branch`, rama `main` y carpeta `/ (root)`.
-4. Guarda los cambios. La aplicación cargará el TSV automáticamente al abrirse. No hay compilación, Node, backend ni claves API.
+2. Conserva la carpeta `data` y su archivo `languages.json`.
+3. Coloca el TSV enriquecido de francés en `data/vocabulaire-enriched.tsv`.
+4. En **Settings → Pages**, selecciona `Deploy from a branch`, rama `main` y carpeta `/ (root)`.
+5. Guarda los cambios. La aplicación lee `data/languages.json`, carga el idioma predeterminado y muestra un desplegable para cambiar de idioma.
 
-El TSV incluye las traducciones ES/EN y las definiciones francesas; por eso no hace falta publicar ni descargar los diccionarios originales. El navegador obtiene todos esos datos de un único archivo. Si el TSV no está disponible, sigue existiendo la opción de importarlo manualmente.
+No hay compilación, Node, backend ni claves API. El navegador descarga el TSV seleccionado directamente desde GitHub Pages. No es necesario publicar los diccionarios originales ni la caché local de enriquecimiento.
+
+## Añadir otro idioma
+
+Cada idioma se configura en `data/languages.json`. El TSV correspondiente se guarda dentro de `data` y se añade una entrada al array `languages`. Por ejemplo:
+
+```json
+{
+  "defaultLanguage": "fr",
+  "languages": [
+    {
+      "id": "fr",
+      "name": "Français",
+      "locale": "fr-FR",
+      "file": "data/vocabulaire-enriched.tsv"
+    },
+    {
+      "id": "en",
+      "name": "English",
+      "locale": "en-GB",
+      "file": "data/en.tsv"
+    }
+  ]
+}
+```
+
+En ese ejemplo, el segundo TSV se guardaría como `data/en.tsv`. El desplegable se genera automáticamente a partir de `languages.json`; no hay que modificar `app.js` al añadir idiomas.
+
+Cada TSV usa una fila de cabecera. Las columnas reconocidas son `rank`, `lemma`, `per_million`/`frequency`, `pronunciation`, `pos`, `es`, `en`, `definition`/`definition_fr`, `level` y `cefr_source`. Las columnas lingüísticas pueden quedar vacías si no hay datos. `es` y `en` representan traducciones al español y al inglés.
+
+El progreso se guarda en el navegador con una clave distinta por idioma. El progreso francés de las versiones anteriores se migra automáticamente al nuevo sistema; no hace falta volver a importarlo. Las copias JSON también incluyen el identificador de idioma y solo pueden restaurarse cuando ese idioma está seleccionado.
+
+Los textos del test inicial que vienen incluidos son franceses. Para añadir textos de otro idioma, `tests.js` puede definir `window.PLACEMENT_TEXTS_BY_LANGUAGE` con el código del idioma como clave y los niveles A1-C2 en su interior. Cuando no hay textos configurados para un idioma, el test se desactiva para evitar mostrar textos franceses por error.
 
 ## Enriquecer el TSV
 
 El script `enrich_french_tsv.py` crea un TSV con estas columnas adicionales:
 
-- `es`: traducción al español (FreeDict francés-español).
-- `en`: traducción al inglés (FreeDict francés-inglés).
-- `definition_fr`: definición breve en francés (Wiktionnaire, mediante API por lotes).
+- `pronunciation`: pronunciación IPA extraída de FreeDict.
+- `pos`: categoría gramatical extraída de FreeDict.
+- `es`: traducción al español, separada de los metadatos (FreeDict francés-español).
+- `en`: traducción al inglés, separada de los metadatos (FreeDict francés-inglés).
+- `definition_fr`: definición en francés de FreeDict; Wiktionnaire se usa como respaldo cuando FreeDict no aporta una.
 - `level`: nivel CEFR A1-C2.
 - `cefr_source`: procedencia del nivel.
 
@@ -31,7 +66,7 @@ Pon el script y el TSV en la misma carpeta. En el Explorador de Windows, abre es
 py enrich_french_tsv.py fr-frequency.tsv
 ```
 
-Sustituye `fr-frequency.tsv` por el nombre real del TSV. El resultado será `fr-frequency-enriched.tsv` en la misma carpeta.
+Sustituye `fr-frequency.tsv` por el nombre real del TSV original de frecuencias. El resultado será `fr-frequency-enriched.tsv` en la misma carpeta. Si ya generaste un TSV con la versión anterior del script, vuelve a ejecutar el script sobre el TSV original: la caché existente se reutiliza y no tendrás que descargar de nuevo los diccionarios ni las definiciones ya guardadas.
 
 El script solo utiliza la biblioteca estándar de Python. Necesita conexión a Internet durante la primera ejecución. Los diccionarios y la caché se guardan en `vocabulaire-dictionaries-cache`.
 
@@ -64,9 +99,9 @@ Antes de redistribuir un TSV enriquecido, conserva las atribuciones y comprueba 
 
 ## Datos y copias
 
-- El TSV enriquecido se carga automáticamente desde `data/vocabulaire-enriched.tsv`; la importación manual sigue disponible como alternativa.
-- El progreso se guarda en `localStorage` del navegador.
-- Usa `Exportar copia` para descargar un JSON y `Importar copia` para restaurarlo.
+- La lista de idiomas y las rutas de sus TSV se configuran en `data/languages.json`.
+- El progreso se guarda en `localStorage` con una clave independiente por idioma.
+- Usa `Exportar copia` para descargar un JSON del idioma seleccionado y `Importar copia` para restaurarlo.
 - Los datos no se sincronizan entre navegadores ni dispositivos.
 
 ## Conjugaciones
@@ -75,5 +110,5 @@ La aplicación intenta reconocer formas verbales frecuentes y asociarlas a la fi
 
 ### Définitions françaises et limitation Wiktionary
 
-Les définitions françaises sont recherchées pour les 10 000 premiers lemmes seulement. Les traductions ES/EN et les niveaux CECR sont traités sur toutes les lignes du TSV. Les définitions sont mises en cache après chaque lot. En cas de HTTP 429, le script respecte `Retry-After`, ralentit les requêtes et s'arrête proprement si le service reste indisponible ; relancer le script reprend les mots manquants.
+Les définitions françaises manquantes sont recherchées pour les 10 000 premiers lemmes seulement. Les informations déjà présentes dans FreeDict sont extraites directement. Les traductions ES/EN et les niveaux CECR sont traités sur toutes les lignes du TSV. Les définitions sont mises en cache après chaque lot. En cas de HTTP 429, le script respecte `Retry-After`, ralentit les requêtes et s'arrête proprement si le service reste indisponible ; relancer le script reprend les mots manquants.
 

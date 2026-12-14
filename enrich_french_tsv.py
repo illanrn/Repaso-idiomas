@@ -102,34 +102,119 @@ def clean_markup(value: str) -> str:
     return re.sub(r"\s+", " ", value).strip(" ;\t\n")
 
 
-def stardict_dictionary(archive_path: Path) -> dict[str, str]:
-    """Read a FreeDict archive in StarDict or dictd layout.
+def parse_freedict_entry(raw: str) -> dict[str, str]:
+    """Split the flattened FreeDict entry into its independent data fields.
 
-    FreeDict's current desktop archives commonly contain `.index` + `.dict.dz`
-    (dictd layout), not the binary `.idx` + `.dict.dz` layout used by StarDict.
-    Older/other archives may still contain `.idx` or `.idx.gz`, so both are read.
+    FreeDict StarDict/DICTD exports flatten TEI markup into display text. In
+    the French-Spanish package this can look like:
+        /a.vwaʁ/; noun; haber; ; bienes; ; Ensemble des biens ...
+    The old importer stored that entire string in the Spanish translation.
     """
+    text = clean_markup(raw)
+    parts = [re.sub(r"\s+", " ", part).strip() for part in text.split(";")]
+    parts = [part for part in parts if part]
+
+    pronunciation = ""
+    pos = ""
+    definition_fr = ""
+    translations: list[str] = []
+
+    pos_values = {
+        "n", "noun", "nom", "substantif", "m", "f", "masculine", "feminine",
+        "masculin", "féminin", "feminin", "verb", "verbe", "v", "adjective",
+        "adjectif", "adj", "adverb", "adverbe", "adv", "preposition",
+        "préposition", "preposition", "pronoun", "pronom", "article",
+        "determiner", "déterminant", "conjunction", "conjonction", "interjection",
+        "numeral", "numéral", "proper noun", "nom propre", "locution", "expression",
+        "participle", "participe", "auxiliary", "auxiliaire",
+    }
+
+    def is_pos(value: str) -> bool:
+        cleaned = value.lower().strip().rstrip(".")
+        if cleaned in pos_values:
+            return True
+        # Common compound forms such as "noun masculine" or "verb transitive".
+        return bool(re.match(
+            r"^(?:noun|nom|verb|verbe|adjective|adjectif|adverb|adverbe|pronoun|pronom)\b",
+            cleaned,
+        ))
+
+    for part in parts:
+        candidate = part.strip()
+        if not pronunciation and re.fullmatch(r"[/\[]\s*[^/\]]{1,40}\s*[/\]]", candidate):
+            pronunciation = candidate.strip("/[] ")
+            continue
+        if not pos and is_pos(candidate):
+            pos = candidate
+
+    # The French explanation is normally the longest sentence-like part of
+    # the FreeDict entry; translations are retained separately.
+    definition_candidates = []
+    french_markers = re.compile(
+        r"\b(?:de|du|des|d'|un|une|le|la|les|qui|que|dans|pour|par|avec|est|être|avoir|où|au|aux|son|sa|ses|leur|ou)\b",
+        re.I,
+    )
+    for part in parts:
+        if part == pos or (pronunciation and pronunciation in part):
+            continue
+        if len(part) >= 38 and len(part.split()) >= 6 and french_markers.search(part):
+            definition_candidates.append(part)
+
+    if definition_candidates:
+        # Usually this is the French definition at the end of the entry.
+        definition_fr = definition_candidates[-1]
+
+    for part in parts:
+        if part == pos or (pronunciation and pronunciation in part) or part == definition_fr:
+            continue
+        if part not in translations:
+            translations.append(part)
+
+    return {
+        "pronunciation": pronunciation,
+        "pos": pos,
+        "translation": "; ".join(translations),
+        "definition_fr": definition_fr,
+    }
+
+
+def merge_dictionary_entries(first: dict[str, str] | None, second: dict[str, str]) -> dict[str, str]:
+    """Merge duplicate headwords while keeping every field in its own column."""
+    if not first:
+        return dict(second)
+    merged = dict(first)
+    for field in ("pos", "translation"):
+        values = [value.strip() for value in (first.get(field, ""), second.get(field, "")) if value.strip()]
+        unique = list(dict.fromkeys(item for value in values for item in value.split("; ") if item))
+        merged[field] = "; ".join(unique)
+    if not merged.get("pronunciation") and second.get("pronunciation"):
+        merged["pronunciation"] = second["pronunciation"]
+    definitions = list(dict.fromkeys(
+        value for value in (first.get("definition_fr", ""), second.get("definition_fr", ""))
+        if value
+    ))
+    merged["definition_fr"] = " ; ".join(definitions)
+    return merged
+
+
+def stardict_dictionary(archive_path: Path) -> dict[str, dict[str, str]]:
+    """Read and structure FreeDict entries from StarDict or dictd archives."""
     print(f"  Lecture du dictionnaire : {archive_path.name}")
     with tarfile.open(archive_path, "r:*") as archive:
         members = archive.getmembers()
-
-        # FreeDict current desktop package: dictd text index + dictzip data.
         text_index = next((m for m in members if m.name.endswith(".index")), None)
-        # StarDict binary index, optionally gzip-compressed.
         binary_index = next((m for m in members if m.name.endswith(".idx")), None)
         compressed_index = next((m for m in members if m.name.endswith(".idx.gz")), None)
         dict_member = next(
             (m for m in members if m.name.endswith(".dict.dz") or m.name.endswith(".dict")),
             None,
         )
-
         if not (text_index or binary_index or compressed_index) or not dict_member:
             found = ", ".join(Path(m.name).name for m in members if not m.isdir())
             raise RuntimeError(
                 f"Archive FreeDict non reconnue : {archive_path.name}. "
                 f"Fichiers trouvés : {found or '(aucun)'}"
             )
-
         index_member = text_index or binary_index or compressed_index
         index_file = archive.extractfile(index_member)
         dict_file = archive.extractfile(dict_member)
@@ -138,35 +223,35 @@ def stardict_dictionary(archive_path: Path) -> dict[str, str]:
         index_data = index_file.read()
         dictionary_data = dict_file.read()
 
-    # .dict.dz is dictzip (gzip-compatible); .idx.gz is a gzip-compressed index.
     if dict_member.name.endswith(".dz"):
         dictionary_data = gzip.decompress(dictionary_data)
     if index_member.name.endswith(".idx.gz"):
         index_data = gzip.decompress(index_data)
 
-    result: dict[str, str] = {}
+    result: dict[str, dict[str, str]] = {}
+
+    def add_entry(headword: str, raw: bytes) -> None:
+        if not headword:
+            return
+        parsed = parse_freedict_entry(raw.decode("utf-8", "replace"))
+        if not any(parsed.values()):
+            return
+        for key in dict.fromkeys((norm(headword), norm(headword, strip_accents=True))):
+            result[key] = merge_dictionary_entries(result.get(key), parsed)
 
     if index_member.name.endswith(".index"):
-        # dictd index format: headword<TAB>byte-offset<TAB>byte-end<NEWLINE>.
-        # Offsets are absolute positions in the decompressed .dict data.
         for raw_line in index_data.decode("utf-8", "replace").splitlines():
             fields = raw_line.split("\t")
             if len(fields) < 3:
                 continue
             headword = fields[0].strip()
             try:
-                start = int(fields[-2])
-                end = int(fields[-1])
+                start, end = int(fields[-2]), int(fields[-1])
             except ValueError:
                 continue
-            if not headword or start < 0 or end <= start or end > len(dictionary_data):
-                continue
-            definition = clean_markup(dictionary_data[start:end].decode("utf-8", "replace"))
-            if definition:
-                result.setdefault(norm(headword), definition[:900])
-                result.setdefault(norm(headword, strip_accents=True), definition[:900])
+            if 0 <= start < end <= len(dictionary_data):
+                add_entry(headword, dictionary_data[start:end])
     else:
-        # StarDict binary .idx format: headword NUL + uint32 offset + uint32 size.
         offset = 0
         while offset < len(index_data):
             end = index_data.find(b"\0", offset)
@@ -176,12 +261,7 @@ def stardict_dictionary(archive_path: Path) -> dict[str, str]:
             start = int.from_bytes(index_data[end + 1:end + 5], "big")
             size = int.from_bytes(index_data[end + 5:end + 9], "big")
             if start + size <= len(dictionary_data):
-                definition = clean_markup(
-                    dictionary_data[start:start + size].decode("utf-8", "replace")
-                )
-                if headword and definition:
-                    result.setdefault(norm(headword), definition[:900])
-                    result.setdefault(norm(headword, strip_accents=True), definition[:900])
+                add_entry(headword, dictionary_data[start:start + size])
             offset = end + 9
 
     if not result:
@@ -488,15 +568,25 @@ def main() -> int:
         raise RuntimeError(f"No encuentro la columna lemma/word/mot. Cabeceras: {original_fields}")
 
     lemmas = [(row.get(lemma_col) or "").strip() for row in rows]
-    definitions = wiktionary_definitions([w for w in lemmas if w], cache_dir)
+    # FreeDict already supplies French definitions for many entries. Query
+    # Wiktionary only for words that still lack one, avoiding needless batches.
+    words_needing_definition = []
+    for row, lemma in zip(rows, lemmas):
+        if not lemma or (row.get("definition_fr") or "").strip():
+            continue
+        es_entry = lookup(es_dict, lemma) or {}
+        en_entry = lookup(en_dict, lemma) or {}
+        if not (es_entry.get("definition_fr") or en_entry.get("definition_fr")):
+            words_needing_definition.append(lemma)
+    definitions = wiktionary_definitions(words_needing_definition, cache_dir)
 
     print("\n=== 4/4 · Generación del TSV enriquecido ===")
     output_fields = list(original_fields)
-    for column in ("es", "en", "definition_fr", "level", "cefr_source"):
+    for column in ("pronunciation", "pos", "es", "en", "definition_fr", "level", "cefr_source"):
         if column not in output_fields:
             output_fields.append(column)
 
-    counts = {name: 0 for name in ("es", "en", "definition_fr", "level")}
+    counts = {name: 0 for name in ("pronunciation", "pos", "es", "en", "definition_fr", "level")}
     for index, row in enumerate(rows, start=1):
         lemma = (row.get(lemma_col) or "").strip()
         if not lemma:
@@ -509,12 +599,40 @@ def main() -> int:
                 pass
         rank = rank or index
 
-        for column, dictionary in (("es", es_dict), ("en", en_dict), ("definition_fr", definitions)):
+        # FreeDict records contain several independent fields. Never put the
+        # whole formatted record into the translation column.
+        es_entry = lookup(es_dict, lemma) or {}
+        en_entry = lookup(en_dict, lemma) or {}
+        for column in ("pronunciation", "pos"):
             if not (row.get(column) or "").strip():
-                value = lookup(dictionary, lemma)
+                value = es_entry.get(column) or en_entry.get(column) or ""
                 if value:
                     row[column] = value
                     counts[column] += 1
+
+        previous_record_was_mixed = False
+        for column, entry in (("es", es_entry), ("en", en_entry)):
+            existing = (row.get(column) or "").strip()
+            # Repair TSVs produced by the previous importer, which put the
+            # pronunciation, POS and French definition inside es/en.
+            existing_is_mixed = bool(existing and (
+                re.search(r"[/\[][^/\]]{1,40}[/\]]", existing)
+                or re.search(r";\s*(?:noun|nom|verb|verbe|adjective|adjectif)\b", existing, re.I)
+                or len(existing) > 160
+            ))
+            previous_record_was_mixed = previous_record_was_mixed or existing_is_mixed
+            if (not existing or existing_is_mixed) and entry.get("translation"):
+                row[column] = entry["translation"]
+                counts[column] += 1
+
+        if not (row.get("definition_fr") or "").strip() or previous_record_was_mixed:
+            # Prefer a French definition attached to the FreeDict sense; use
+            # Wiktionary only when FreeDict has no French explanation.
+            value = (es_entry.get("definition_fr") or en_entry.get("definition_fr")
+                     or lookup(definitions, lemma) or "")
+            if value:
+                row["definition_fr"] = value
+                counts["definition_fr"] += 1
 
         if not (row.get("level") or "").strip():
             level = lookup(cefr_dict, lemma)
@@ -540,7 +658,7 @@ def main() -> int:
     print("Ajouts : " + " · ".join(f"{name} {count:,}/{total:,}" for name, count in counts.items()))
     print("\nNiveaux : FLELex-CRF = premier niveau A1-C2 où le lemme apparaît.")
     print("Mots absents de FLELex : classement de secours par rang (A1 1-500, A2 501-1000, B1 1001-2000, B2 2001-4000, C1 4001-7000, C2 7001+).")
-    print("Sources : FreeDict (ES/EN), Wiktionnaire (définitions FR), FLELex CRF (CECR). Consulte les licences avant redistribution.")
+    print("Sources : FreeDict (prononciation, catégorie, traductions, définitions FR), Wiktionnaire (définitions FR de secours), FLELex CRF (CECR). Consulte les licences avant redistribution.")
     return 0
 
 

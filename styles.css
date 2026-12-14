@@ -88,6 +88,8 @@ button { cursor: pointer; }
   color: var(--ink);
 }
 .file { display: none; }
+.language-picker { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.language-picker .field { min-width: 135px; }
 .search { min-width: 200px; flex: 1; }
 .toolbar { flex-wrap: wrap; margin: 13px 0; }
 .tag {
@@ -114,7 +116,7 @@ button { cursor: pointer; }
 
 /* Tabla de vocabulario */
 .tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-table { width: 100%; min-width: 900px; border-collapse: collapse; }
+table { width: 100%; min-width: 1180px; border-collapse: collapse; }
 th {
   padding: 11px;
   background: #fafbfc;

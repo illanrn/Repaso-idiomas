@@ -28,8 +28,8 @@
           </select>
         </label>
         <label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label>
-        <label class="btn" for="backup">Importar copia<input class="file" id="backup" type="file" accept=".json"></label>
-        <button class="btn" id="export" disabled>Exportar copia</button>
+        <label class="btn" for="backup">Restaurar copia<input class="file" id="backup" type="file" accept=".json"></label>
+        <button class="btn" id="export">Exportar copia completa</button>
       </div>
     </header>
 
@@ -44,8 +44,8 @@
       <div class="stats">
         <div class="stat"><small>En vocabulario</small><div class="num" id="total">0</div></div>
         <div class="stat"><small>Dominadas</small><div class="num" id="knownN">0</div></div>
-        <div class="stat"><small>En aprendizaje</small><div class="num" id="learningN">0</div></div>
-        <div class="stat"><small>Nuevas / desconocidas</small><div class="num" id="newN">0</div></div>
+        <div class="stat"><small>Conocidas</small><div class="num" id="learningN">0</div></div>
+        <div class="stat"><small>No conocidas</small><div class="num" id="newN">0</div></div>
       </div>
       <div class="bar"><span id="progress" style="width:0"></span></div>
     </section>
@@ -63,8 +63,8 @@
         <input id="search" class="field search" placeholder="Buscar palabra, traducción o definición…">
         <select id="filter" class="field">
           <option value="all">Todos los estados</option>
-          <option value="new">Nueva / desconocida</option>
-          <option value="learning">En aprendizaje</option>
+          <option value="new">No conocida</option>
+          <option value="learning">Conocida</option>
           <option value="known">Dominada</option>
           <option value="ignored">Omitida</option>
         </select>
@@ -119,23 +119,34 @@
     <section id="test" class="panel hidden">
       <div class="sectionhead">
         <h2>Evaluación inicial</h2>
-        <p>Textos predefinidos y progresivos de A1 a C2. Marca las palabras que no conoces. Los niveles léxicos de la tabla son estimaciones por frecuencia.</p>
+        <p>Lee los textos y responde a las preguntas de vocabulario. El test empieza en A1 y avanza automáticamente hasta el primer nivel que no superes.</p>
       </div>
-      <div class="toolbar">
-        <select class="field" id="testLevel">
-          <option value="A1">A1 · básico</option>
-          <option value="A2">A2 · elemental</option>
-          <option value="B1">B1 · intermedio</option>
-          <option value="B2">B2 · intermedio alto</option>
-          <option value="C1">C1 · avanzado</option>
-          <option value="C2">C2 · maestría</option>
-        </select>
-        <select class="field" id="testTextChoice"></select>
-        <button class="btn primary" id="loadTest">Cargar texto</button>
-        <button class="btn" id="saveTest">Guardar selección</button>
+
+      <div id="placementIntro" class="placement-intro">
+        <p>Hay seis etapas, de A1 a C2. Cada etapa contiene dos textos y seis preguntas sobre palabras que aparecen en ellos. Necesitas al menos <strong>5 respuestas correctas de 6</strong> para pasar a la siguiente.</p>
+        <p>Al terminar, el vocabulario se clasificará automáticamente: los niveles inferiores serán dominados, el último nivel superado quedará como conocido y el nivel en el que te detengas y los superiores quedarán como no conocidos.</p>
+        <p class="hint" id="placementAvailability"></p>
+        <button class="btn primary" id="startPlacement">Comenzar evaluación</button>
       </div>
-      <div id="testText" class="def">Selecciona un nivel y carga un texto.</div>
-      <div class="hint" id="testSummary">Pulsa las palabras que no conozcas. Las palabras funcionales se omiten.</div>
+
+      <div id="placementRunner" class="hidden">
+        <div class="placement-progress">
+          <strong id="placementStage">Etapa 1 de 6 · A1</strong>
+          <span id="placementStageScore" class="muted small"></span>
+        </div>
+        <div class="bar"><span id="placementBar" style="width:0"></span></div>
+        <div id="placementReadings" class="placement-readings"></div>
+        <h3 class="placement-question-title">Comprensión del vocabulario</h3>
+        <div id="placementQuestions"></div>
+        <div class="between placement-controls">
+          <p id="placementHint" class="hint">Responde a las seis preguntas para comprobar esta etapa.</p>
+          <button class="btn primary" id="submitPlacement">Corregir respuestas</button>
+          <button class="btn primary hidden" id="continuePlacement">Siguiente etapa</button>
+        </div>
+        <div id="placementFeedback" class="placement-feedback hidden" aria-live="polite"></div>
+      </div>
+
+      <div id="placementResult" class="hidden"></div>
     </section>
 
     <section id="read" class="panel hidden">

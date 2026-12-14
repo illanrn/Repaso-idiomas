@@ -25,7 +25,8 @@
     answered: false,
     dirtyLanguages: new Set(),
     loadToken: 0,
-    testItems: []
+    testItems: [],
+    placement: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -162,13 +163,12 @@
   }
 
   function updateExportButton() {
+    // La copia incluye todos los idiomas. Se puede descargar en cualquier
+    // momento, aunque no haya cambios desde la última exportación.
     const button = $("export");
-    const dirty = isCurrentLanguageDirty();
-    button.disabled = !dirty;
-    button.classList.toggle("dirty", dirty);
-    button.title = dirty
-      ? "Hay cambios sin exportar para este idioma"
-      : "No hay cambios desde la última exportación de este idioma";
+    button.disabled = false;
+    button.classList.toggle("dirty", state.dirtyLanguages.size > 0);
+    button.title = "Descargar una copia completa del progreso de todos los idiomas";
   }
 
   function save({ markDirty = true } = {}) {
@@ -225,21 +225,55 @@
   }
 
   $("export").addEventListener("click", () => {
-    if (!isCurrentLanguageDirty()) return;
+    // Asegura que el idioma abierto esté guardado antes de reunir el resto.
+    save({ markDirty: false });
+
+    const prefix = "vocabulaire_progress_";
+    const suffix = "_v1";
+    const languages = {};
+
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (!key || !key.startsWith(prefix) || !key.endsWith(suffix)) continue;
+
+      const languageId = key.slice(prefix.length, -suffix.length);
+      if (!/^[a-z0-9_-]{2,12}$/.test(languageId)) continue;
+
+      try {
+        const words = JSON.parse(localStorage.getItem(key));
+        if (!Array.isArray(words)) continue;
+        const configured = state.languages.find((item) => item.id === languageId);
+        languages[languageId] = {
+          languageName: configured?.name || languageId.toUpperCase(),
+          words
+        };
+      } catch (error) {
+        console.warn(`No se pudo incluir el progreso de ${languageId} en la copia:`, error);
+      }
+    }
+
+    // Incluye el idioma abierto aunque todavía no se haya generado una clave.
+    if (state.language && !languages[state.language.id]) {
+      languages[state.language.id] = {
+        languageName: state.language.name,
+        words: state.words
+      };
+    }
+
     const backup = {
       app: "Vocabulaire",
-      version: 4,
-      languageId: state.language.id,
-      languageName: state.language.name,
+      format: "vocabulaire-multilingual-backup",
+      version: 5,
       exported: new Date().toISOString(),
-      words: state.words
+      languages
     };
+
     downloadFile(
       JSON.stringify(backup, null, 2),
-      `vocabulaire-${state.language.id}-backup.json`,
+      "vocabulaire-backup-completo.json",
       "application/json"
     );
-    state.dirtyLanguages.delete(state.language.id);
+    state.dirtyLanguages.clear();
     updateExportButton();
   });
 
@@ -249,8 +283,44 @@
 
     try {
       const parsed = JSON.parse(await file.text());
+      const languageEntries = parsed?.languages && !Array.isArray(parsed.languages)
+        ? Object.entries(parsed.languages)
+        : null;
+
+      if (languageEntries) {
+        const restored = [];
+        const preview = languageEntries.map(([id, payload]) => {
+          const words = Array.isArray(payload) ? payload : payload?.words;
+          return /^[a-z0-9_-]{2,12}$/.test(id) && Array.isArray(words)
+            ? `${id} (${words.length})`
+            : null;
+        }).filter(Boolean);
+        if (!preview.length) throw new Error("La copia no contiene datos de idiomas válidos.");
+        if (!confirm(`Se van a restaurar los datos de ${preview.join(", ")}. Se sustituirá el progreso actual de esos idiomas. ¿Continuar?`)) return;
+
+        for (const [languageId, payload] of languageEntries) {
+          if (!/^[a-z0-9_-]{2,12}$/.test(languageId)) continue;
+          const words = Array.isArray(payload) ? payload : payload?.words;
+          if (!Array.isArray(words)) continue;
+          localStorage.setItem(getStorageKey(languageId), JSON.stringify(words));
+          restored.push(languageId);
+        }
+
+        if (!restored.length) throw new Error("La copia no contiene datos de idiomas válidos.");
+        state.dirtyLanguages.clear();
+        if (state.language && restored.includes(state.language.id)) {
+          const raw = localStorage.getItem(getStorageKey());
+          state.words = raw ? JSON.parse(raw).map(normalizeWordRecord) : [];
+          renderAll();
+        }
+        updateExportButton();
+        alert(`Copia restaurada. Idiomas recuperados: ${restored.join(", ")}.`);
+        return;
+      }
+
+      // Compatibilidad con copias antiguas: v4 por idioma y arrays JSON.
       const importedWords = Array.isArray(parsed) ? parsed : parsed.words;
-      if (!Array.isArray(importedWords)) throw new Error("El JSON no contiene una lista de palabras.");
+      if (!Array.isArray(importedWords)) throw new Error("El JSON no contiene palabras ni una copia multidioma válida.");
 
       if (parsed.languageId && parsed.languageId !== state.language?.id) {
         throw new Error(
@@ -259,7 +329,8 @@
         );
       }
 
-      if (!confirm(`Se van a restaurar ${importedWords.length} palabras de ${state.language?.name || "este idioma"}. Esto sustituirá los datos actuales. ¿Continuar?`)) return;
+      if (!state.language) throw new Error("Selecciona un idioma antes de restaurar esta copia antigua.");
+      if (!confirm(`Se van a restaurar ${importedWords.length} palabras de ${state.language.name}. Esto sustituirá los datos actuales de ese idioma. ¿Continuar?`)) return;
 
       state.words = importedWords.map(normalizeWordRecord);
       localStorage.setItem(getStorageKey(), JSON.stringify(state.words));
@@ -319,11 +390,13 @@
     const levelIndex = column("level", "cefr", "cefr_level", "niveau");
     const cefrSourceIndex = column("cefr_source", "level_source", "source_cefr");
 
-    const hasHeader = rankIndex >= 0 && lemmaIndex >= 0;
+    const hasHeader = lemmaIndex >= 0;
     if (!hasHeader) {
-      rankIndex = 0;
-      lemmaIndex = 1;
-      frequencyIndex = 2;
+      // Formatos simples sin cabecera: rank<TAB>lemma o una palabra por línea.
+      const firstCells = lines[0].split(delimiter);
+      rankIndex = firstCells.length > 1 && /^\d+$/.test(firstCells[0].trim()) ? 0 : -1;
+      lemmaIndex = rankIndex >= 0 ? 1 : 0;
+      frequencyIndex = -1;
     }
 
     return lines.slice(hasHeader ? 1 : 0).map((line, index) => {
@@ -331,7 +404,7 @@
       const lemma = cells[lemmaIndex];
       if (!lemma) return null;
 
-      const rank = Number(cells[rankIndex]) || index + 1;
+      const rank = (rankIndex >= 0 ? Number(cells[rankIndex]) : 0) || index + 1;
       return normalizeWordRecord({
         id: `w${rank}_${normalize(lemma)}`,
         rank,
@@ -408,12 +481,16 @@
     const id = String(item.id || "").trim().toLowerCase();
     const name = String(item.name || "").trim();
     const file = String(item.file || "").trim();
+    const files = (Array.isArray(item.files) ? item.files : [file])
+      .map((path) => String(path || "").trim().replace(/^\/+/, ""))
+      .filter(Boolean);
 
-    if (!/^[a-z0-9_-]{2,12}$/.test(id) || !name || !file) return null;
+    if (!/^[a-z0-9_-]{2,12}$/.test(id) || !name || !files.length) return null;
     return {
       id,
       name,
-      file: file.replace(/^\/+/, ""),
+      file: files[0],
+      files: [...new Set(files)],
       locale: String(item.locale || id)
     };
   }
@@ -433,6 +510,7 @@
     state.current = null;
     state.answered = false;
     state.testItems = [];
+    state.placement = null;
 
     $("languageSelect").value = language.id;
     $("languageLogo").textContent = language.id.toUpperCase();
@@ -451,23 +529,40 @@
     loadSavedData(language);
     updateExportButton();
     renderAll();
-    populateTestTextChoices();
+    resetPlacementTestUI();
 
-    try {
-      const response = await fetch(language.file, { cache: "no-cache" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const imported = parseDelimitedFile(await response.text());
-      if (!imported.length) throw new Error("El TSV está vacío o no tiene un formato válido.");
-      if (requestToken !== state.loadToken) return;
+    const failures = [];
+    for (const file of language.files || [language.file]) {
+      try {
+        const response = await fetch(new URL(file, document.baseURI).href, { cache: "no-cache" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const imported = parseDelimitedFile(await response.text());
+        if (!imported.length) {
+          throw new Error("El archivo se ha encontrado, pero no contiene filas reconocibles. La cabecera debe incluir lemma, word, mot o term.");
+        }
+        if (requestToken !== state.loadToken) return;
 
-      mergeVocabulary(imported, { markDirty: false });
-      console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras.`);
-    } catch (error) {
-      if (requestToken !== state.loadToken) return;
-      console.warn(`No se pudo cargar ${language.file}.`, error);
-      if (!state.words.length) {
-        $("tablearea").innerHTML = `<div class="empty">No se ha podido cargar el vocabulario de ${escapeHTML(language.name)}. Comprueba que existe <code>${escapeHTML(language.file)}</code> en el repositorio o importa un TSV manualmente.</div>`;
+        language.loadedFile = file;
+        mergeVocabulary(imported, { markDirty: false });
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file}`;
+        console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
+        return;
+      } catch (error) {
+        failures.push(`${file}: ${error.message}`);
       }
+    }
+
+    if (requestToken !== state.loadToken) return;
+    const details = failures.join(" · ");
+    console.warn(`No se pudo cargar el vocabulario ${language.name}. ${details}`);
+    const warning = `<div class="empty"><strong>No se ha podido cargar el TSV de ${escapeHTML(language.name)}.</strong><br>Rutas probadas: ${escapeHTML((language.files || [language.file]).join(", "))}.<br>${escapeHTML(details)}<br>Comprueba el nombre del archivo dentro de <code>data/</code> y que la cabecera tenga una columna <code>lemma</code>, <code>word</code>, <code>mot</code> o <code>term</code>.</div>`;
+    if (state.words.length) {
+      renderAll();
+      $("tablearea").insertAdjacentHTML("afterbegin", warning);
+      $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras guardadas localmente; TSV no disponible`;
+    } else {
+      $("tablearea").innerHTML = warning;
+      $("languageSubtitle").textContent = `${language.name} · no se pudo cargar el TSV`;
     }
   }
 
@@ -478,7 +573,12 @@
         id: "fr",
         name: "Français",
         locale: "fr-FR",
-        file: "data/vocabulaire-enriched.tsv"
+        file: "data/vocabulaire-enriched.tsv",
+        files: [
+          "data/vocabulaire-enriched.tsv",
+          "data/fr-frequency-enriched.tsv",
+          "data/fr-frequency-enriched-structured.tsv"
+        ]
       }]
     };
 
@@ -583,7 +683,7 @@
                 <td>
                   <select class="field status-select" data-status="${escapeHTML(word.id)}" aria-label="Estado de ${escapeHTML(word.lemma)}">
                     <option value="new" ${word.status === "new" ? "selected" : ""}>Nueva</option>
-                    <option value="learning" ${word.status === "learning" ? "selected" : ""}>Aprendiendo</option>
+                    <option value="learning" ${word.status === "learning" ? "selected" : ""}>Conocida</option>
                     <option value="known" ${word.status === "known" ? "selected" : ""}>Dominada</option>
                     <option value="ignored" ${word.status === "ignored" ? "selected" : ""}>Omitida</option>
                   </select>
@@ -657,8 +757,8 @@
           <div class="small muted">Nivel estimado: ${escapeHTML(word.level || "—")} · Frecuencia: ${word.freq ?? "—"} por millón · Repasos: ${word.reps || 0} · Intervalo: ${word.interval || 0} días</div>
           <label for="modalStatus">Estado de aprendizaje</label>
           <select class="field" id="modalStatus" style="width:100%">
-            <option value="new">Nueva / desconocida</option>
-            <option value="learning">En aprendizaje</option>
+            <option value="new">No conocida</option>
+            <option value="learning">Conocida</option>
             <option value="known">Dominada</option>
             <option value="ignored">Omitida</option>
           </select>
@@ -1044,121 +1144,346 @@
   });
 
   // ------------------------------------------------------------------------
-  // Test inicial: textos fijos A1-C2, dos lecturas por nivel
+  // Diagnóstico inicial: lecturas progresivas A1-C2 y preguntas de vocabulario
   // ------------------------------------------------------------------------
+  const PLACEMENT_LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"];
+  const PLACEMENT_PASS_MARK = 5;
+
   function getLanguagePlacementTexts() {
     const languageId = state.language?.id;
     if (window.PLACEMENT_TEXTS_BY_LANGUAGE?.[languageId]) {
       return window.PLACEMENT_TEXTS_BY_LANGUAGE[languageId];
     }
-    // tests.js contiene actualmente los textos de francés.
     return languageId === "fr" ? (window.PLACEMENT_TEXTS || {}) : {};
   }
 
-  function populateTestTextChoices() {
-    const level = $("testLevel").value;
-    const texts = getLanguagePlacementTexts()[level] || [];
-    const hasTexts = texts.length > 0;
-
-    $("testTextChoice").innerHTML = texts.map((item, index) =>
-      `<option value="${index}">${escapeHTML(item.title)}</option>`
-    ).join("");
-    $("testLevel").disabled = !hasTexts;
-    $("testTextChoice").disabled = !hasTexts;
-    $("loadTest").disabled = !hasTexts;
-    $("saveTest").disabled = !hasTexts;
-
-    if (!hasTexts) {
-      $("testText").textContent = `No hay textos de evaluación configurados para ${state.language?.name || "este idioma"}.`;
-      $("testSummary").textContent = "Los textos de evaluación se configuran por idioma en tests.js.";
-    } else {
-      $("testText").textContent = "Selecciona un nivel y carga un texto.";
-      $("testSummary").textContent = "Pulsa las palabras que no conozcas.";
+  function getLanguagePlacementQuiz() {
+    const languageId = state.language?.id;
+    if (window.PLACEMENT_QUIZ_BY_LANGUAGE?.[languageId]) {
+      return window.PLACEMENT_QUIZ_BY_LANGUAGE[languageId];
     }
+    return languageId === "fr" ? (window.PLACEMENT_QUIZ || {}) : {};
   }
 
-  function loadPlacementText() {
-    const level = $("testLevel").value;
-    const textIndex = Number($("testTextChoice").value) || 0;
-    const selected = (getLanguagePlacementTexts()[level] || [])[textIndex];
-    if (!selected) return;
-
-    const container = $("testText");
-    const tokenPattern = /[\p{L}]+(?:['’][\p{L}]+)*/gu;
-    const knownWords = new Set();
-    let html = "";
-    let previousIndex = 0;
-    let match;
-
-    while ((match = tokenPattern.exec(selected.text))) {
-      html += escapeHTML(selected.text.slice(previousIndex, match.index));
-      const token = match[0];
-      const word = findWordForToken(token);
-
-      if (word && !isFunctionWord(word.lemma)) {
-        knownWords.add(word.id);
-        html += `<span class="token known" data-test="${escapeHTML(word.id)}" title="${escapeHTML(word.lemma)}">${escapeHTML(token)}</span>`;
-      } else if (!word && !isFunctionWord(token)) {
-        // Las palabras fuera del TSV se pueden añadir directamente desde el test.
-        html += `<span class="token unknown" data-test-add="${escapeHTML(token)}" title="Añadir «${escapeHTML(token)}» al vocabulario">${escapeHTML(token)}＋</span>`;
-      } else {
-        html += escapeHTML(token);
-      }
-      previousIndex = match.index + token.length;
+  function getLanguagePlacementQuizRecheck() {
+    const languageId = state.language?.id;
+    if (window.PLACEMENT_RECHECK_BY_LANGUAGE?.[languageId]) {
+      return window.PLACEMENT_RECHECK_BY_LANGUAGE[languageId];
     }
-    html += escapeHTML(selected.text.slice(previousIndex));
-
-    container.innerHTML = `<h3>${escapeHTML(selected.title)}</h3><p>${html}</p>`;
-    state.testItems = [...knownWords];
-    $("testSummary").textContent = "Pulsa las palabras que no conozcas. Las palabras amarillas se marcarán como nuevas; las demás como conocidas al guardar.";
+    return languageId === "fr" ? (window.PLACEMENT_RECHECK || {}) : {};
   }
 
-  $("testLevel").addEventListener("change", populateTestTextChoices);
-  $("loadTest").addEventListener("click", loadPlacementText);
-  $("testText").addEventListener("click", (event) => {
-    const token = event.target.closest("[data-test], [data-test-add]");
-    if (!token) return;
+  function resetPlacementTestUI() {
+    state.placement = null;
+    $("placementIntro").classList.remove("hidden");
+    $("placementRunner").classList.add("hidden");
+    $("placementResult").classList.add("hidden");
 
-    if (token.dataset.testAdd) {
-      const added = addWord(token.dataset.testAdd);
-      if (!added) return;
-      token.removeAttribute("data-test-add");
-      token.dataset.test = added.id;
-      token.textContent = token.textContent.replace(/＋$/, "");
-      // La palabra recién añadida queda marcada como desconocida.
+    const hasAssessment = PLACEMENT_LEVELS.every((level) => {
+      const readings = getLanguagePlacementTexts()[level] || [];
+      const questions = getLanguagePlacementQuiz()[level] || [];
+      const recheck = getLanguagePlacementQuizRecheck()[level] || [];
+      return readings.length >= 2 && questions.length === 6 && recheck.length === 4;
+    });
+
+    $("startPlacement").disabled = !hasAssessment;
+    $("placementAvailability").textContent = hasAssessment
+      ? ""
+      : `No hay un diagnóstico completo configurado para ${state.language?.name || "este idioma"}. De momento solo está disponible para francés.`;
+  }
+
+  function startPlacementTest() {
+    if (!PLACEMENT_LEVELS.every((level) => {
+      return (getLanguagePlacementTexts()[level] || []).length >= 2 &&
+        (getLanguagePlacementQuiz()[level] || []).length === 6 &&
+        (getLanguagePlacementQuizRecheck()[level] || []).length === 4;
+    })) return;
+
+    state.placement = {
+      stageIndex: 0,
+      lastPassedIndex: -1,
+      failedIndex: null,
+      results: [],
+      round: 1,
+      firstRoundScore: null,
+      finished: false
+    };
+    $("placementIntro").classList.add("hidden");
+    $("placementResult").classList.add("hidden");
+    $("placementRunner").classList.remove("hidden");
+    renderPlacementStage();
+  }
+
+  function renderPlacementStage() {
+    const placement = state.placement;
+    if (!placement) return;
+
+    const level = PLACEMENT_LEVELS[placement.stageIndex];
+    const readings = getLanguagePlacementTexts()[level] || [];
+    const questions = placement.round === 2
+      ? (getLanguagePlacementQuizRecheck()[level] || [])
+      : (getLanguagePlacementQuiz()[level] || []);
+
+    $("placementStage").textContent = `Etapa ${placement.stageIndex + 1} de 6 · ${level}`;
+    $("placementStageScore").textContent = placement.round === 2
+      ? "Comprobación adicional · 4 preguntas"
+      : "Primera ronda · 6 preguntas";
+    $("placementBar").style.width = `${(placement.stageIndex / PLACEMENT_LEVELS.length) * 100}%`;
+    $("placementReadings").innerHTML = readings.slice(0, 2).map((reading) => `
+      <article class="placement-reading">
+        <h3>${escapeHTML(reading.title)}</h3>
+        <p>${escapeHTML(reading.text)}</p>
+      </article>
+    `).join("");
+
+    $("placementQuestions").innerHTML = questions.map((question, index) => `
+      <fieldset class="placement-question">
+        <legend>${index + 1}. ¿Qué significa <strong>${escapeHTML(question.lemma)}</strong> en este contexto?</legend>
+        <p class="placement-context">${escapeHTML(question.sentence)}</p>
+        <div class="placement-options">
+          ${question.options.map((option, optionIndex) => `
+            <label class="placement-option">
+              <input type="radio" name="placement-question-${index}" value="${optionIndex}">
+              <span>${escapeHTML(option)}</span>
+            </label>
+          `).join("")}
+        </div>
+      </fieldset>
+    `).join("");
+
+    $("placementHint").textContent = placement.round === 2
+      ? "Responde a estas cuatro preguntas adicionales. Necesitas al menos 7 aciertos sumando las dos rondas."
+      : `Responde a las seis preguntas. Necesitas ${PLACEMENT_PASS_MARK} aciertos para pasar de ${level}. Si el resultado queda cerca, habrá una comprobación adicional.`;
+    $("placementFeedback").classList.add("hidden");
+    $("placementFeedback").textContent = "";
+    $("submitPlacement").classList.remove("hidden");
+    $("submitPlacement").disabled = false;
+    $("continuePlacement").classList.add("hidden");
+  }
+
+  function submitPlacementStage() {
+    const placement = state.placement;
+    if (!placement || placement.finished) return;
+
+    const level = PLACEMENT_LEVELS[placement.stageIndex];
+    const questions = placement.round === 2
+      ? (getLanguagePlacementQuizRecheck()[level] || [])
+      : (getLanguagePlacementQuiz()[level] || []);
+    const answers = questions.map((question, index) => {
+      const selected = document.querySelector(`input[name="placement-question-${index}"]:checked`);
+      return selected ? Number(selected.value) : null;
+    });
+
+    if (answers.some((answer) => answer === null)) {
+      alert(`Responde a las ${questions.length} preguntas antes de continuar.`);
       return;
     }
 
-    token.classList.toggle("unknown");
-    token.classList.toggle("known");
-  });
+    const correct = answers.reduce((total, answer, index) => {
+      return total + (answer === questions[index].answer ? 1 : 0);
+    }, 0);
 
-  $("saveTest").addEventListener("click", () => {
-    const tokens = [...$("testText").querySelectorAll("[data-test]")];
-    if (!tokens.length) return;
+    // Una puntuación de 3-4/6 es limítrofe: se comprueba con otras cuatro
+    // preguntas del mismo nivel antes de decidir si se continúa.
+    if (placement.round === 1 && correct >= 3 && correct <= 4) {
+      placement.firstRoundScore = correct;
+      placement.round = 2;
+      renderPlacementStage();
+      const feedback = $("placementFeedback");
+      feedback.classList.remove("hidden", "correct", "incorrect");
+      feedback.textContent = `Has acertado ${correct}/6. El resultado está cerca del umbral; responde a cuatro preguntas adicionales de ${level}.`;
+      return;
+    }
 
-    let unknownCount = 0;
-    let knownCount = 0;
-    tokens.forEach((token) => {
-      const word = findWordById(token.dataset.test);
-      if (!word || word.status === "ignored") return;
+    const totalCorrect = placement.round === 2
+      ? placement.firstRoundScore + correct
+      : correct;
+    const totalQuestions = placement.round === 2 ? 10 : 6;
+    const passed = placement.round === 2
+      ? totalCorrect >= 7
+      : totalCorrect >= PLACEMENT_PASS_MARK;
 
-      if (token.classList.contains("unknown")) {
-        word.status = "new";
-        word.due = 0;
-        unknownCount++;
-      } else {
+    placement.results.push({
+      level,
+      correct: totalCorrect,
+      total: totalQuestions,
+      passed
+    });
+    placement.round = 1;
+    placement.firstRoundScore = null;
+
+    if (passed) {
+      placement.lastPassedIndex = placement.stageIndex;
+    } else {
+      placement.failedIndex = placement.stageIndex;
+      placement.finished = true;
+    }
+
+    $("placementBar").style.width = `${((placement.stageIndex + 1) / PLACEMENT_LEVELS.length) * 100}%`;
+    $("placementStageScore").textContent = `${totalCorrect}/${totalQuestions} correctas`;
+    $("submitPlacement").classList.add("hidden");
+    $("continuePlacement").classList.remove("hidden");
+
+    const feedback = $("placementFeedback");
+    feedback.classList.remove("hidden", "correct", "incorrect");
+    feedback.classList.add(passed ? "correct" : "incorrect");
+
+    if (!passed) {
+      feedback.textContent = `${totalCorrect}/${totalQuestions}. No superas ${level}; hacen falta ${placement.results.at(-1).total === 10 ? 7 : PLACEMENT_PASS_MARK} aciertos. El diagnóstico termina aquí.`;
+      $("continuePlacement").textContent = "Ver clasificación";
+    } else if (placement.stageIndex === PLACEMENT_LEVELS.length - 1) {
+      feedback.textContent = `${totalCorrect}/${totalQuestions}. Has superado C2. El diagnóstico ha terminado.`;
+      placement.finished = true;
+      $("continuePlacement").textContent = "Ver clasificación";
+    } else {
+      const nextLevel = PLACEMENT_LEVELS[placement.stageIndex + 1];
+      feedback.textContent = `${totalCorrect}/${totalQuestions}. Nivel ${level} superado. Continúa con ${nextLevel}.`;
+      $("continuePlacement").textContent = `Continuar con ${nextLevel}`;
+    }
+  }
+
+  function continuePlacementTest() {
+    const placement = state.placement;
+    if (!placement) return;
+
+    if (placement.finished) {
+      renderPlacementResult();
+      return;
+    }
+
+    placement.stageIndex += 1;
+    placement.round = 1;
+    placement.firstRoundScore = null;
+    renderPlacementStage();
+    window.scrollTo({ top: $("test").offsetTop, behavior: "smooth" });
+  }
+
+  function getPlacementClassification(levelIndex, lastPassedIndex) {
+    if (lastPassedIndex < 0) return "No conocidas";
+    if (levelIndex < lastPassedIndex) return "Dominadas";
+    if (levelIndex === lastPassedIndex) return "Conocidas";
+    return "No conocidas";
+  }
+
+  function renderPlacementResult() {
+    const placement = state.placement;
+    if (!placement) return;
+
+    $("placementRunner").classList.add("hidden");
+    $("placementResult").classList.remove("hidden");
+
+    const lastPassed = placement.lastPassedIndex >= 0
+      ? PLACEMENT_LEVELS[placement.lastPassedIndex]
+      : "Ninguno";
+    const headline = placement.lastPassedIndex >= 0
+      ? `Último nivel superado: ${lastPassed}.`
+      : "No se ha podido confirmar el nivel A1.";
+
+    const resultsRows = PLACEMENT_LEVELS.map((level, index) => {
+      const result = placement.results.find((item) => item.level === level);
+      const classification = getPlacementClassification(index, placement.lastPassedIndex);
+      return `<tr>
+        <td>${level}</td>
+        <td>${result ? `${result.correct}/${result.total}` : "—"}</td>
+        <td>${classification}</td>
+      </tr>`;
+    }).join("");
+
+    const counts = { Dominadas: 0, Conocidas: 0, "No conocidas": 0 };
+    let unclassified = 0;
+    state.words.forEach((word) => {
+      if (word.status === "ignored") return;
+      const levelIndex = PLACEMENT_LEVELS.indexOf(String(word.level || "").toUpperCase().trim());
+      if (levelIndex < 0) unclassified += 1;
+      else counts[getPlacementClassification(levelIndex, placement.lastPassedIndex)] += 1;
+    });
+
+    $("placementResult").innerHTML = `
+      <div class="placement-result-head">
+        <h3>Resultado del diagnóstico</h3>
+        <p>${headline}</p>
+        <p>Los niveles por debajo del último superado se marcarán como dominados; ese último nivel quedará como conocido; el nivel no superado y los superiores quedarán como no conocidos.</p>
+      </div>
+      <div class="tablewrap placement-result-table">
+        <table>
+          <thead><tr><th>Nivel</th><th>Resultado</th><th>Clasificación</th></tr></thead>
+          <tbody>${resultsRows}</tbody>
+        </table>
+      </div>
+      <div class="placement-counts">
+        <div><strong>${counts.Dominadas}</strong><span>Dominadas</span></div>
+        <div><strong>${counts.Conocidas}</strong><span>Conocidas</span></div>
+        <div><strong>${counts["No conocidas"]}</strong><span>No conocidas</span></div>
+        ${unclassified ? `<div><strong>${unclassified}</strong><span>Sin nivel · sin cambios</span></div>` : ""}
+      </div>
+      <div class="placement-controls">
+        <button class="btn primary" id="applyPlacement">Aplicar clasificación al vocabulario</button>
+        <button class="btn" id="restartPlacement">Repetir diagnóstico</button>
+      </div>
+      <p class="hint">Las palabras marcadas como «Omitida» y las que no tienen nivel CEFR no se modificarán.</p>
+    `;
+
+    $("applyPlacement").addEventListener("click", applyPlacementResult);
+    $("restartPlacement").addEventListener("click", startPlacementTest);
+  }
+
+  function applyPlacementResult() {
+    const placement = state.placement;
+    if (!placement || !placement.finished) return;
+
+    const eligible = state.words.filter((word) => {
+      return word.status !== "ignored" &&
+        PLACEMENT_LEVELS.includes(String(word.level || "").toUpperCase().trim());
+    });
+
+    if (!confirm(
+      `Se van a clasificar ${eligible.length.toLocaleString("es-ES")} palabras según el resultado. ` +
+      "Se reemplazarán sus estados actuales, pero se conservarán las palabras marcadas como Omitidas y las que no tengan nivel. ¿Continuar?"
+    )) return;
+
+    const currentTime = now();
+    const counts = { known: 0, learning: 0, new: 0 };
+
+    state.words.forEach((word) => {
+      if (word.status === "ignored") return;
+      const levelIndex = PLACEMENT_LEVELS.indexOf(String(word.level || "").toUpperCase().trim());
+      if (levelIndex < 0) return;
+
+      const classification = getPlacementClassification(levelIndex, placement.lastPassedIndex);
+      if (classification === "Dominadas") {
         word.status = "known";
-        word.due = now() + 21 * DAY;
-        word.interval = Math.max(word.interval || 0, 21);
-        knownCount++;
+        word.interval = 21;
+        word.due = currentTime + 21 * DAY;
+        word.reps = Math.max(1, Number(word.reps) || 0);
+        counts.known += 1;
+      } else if (classification === "Conocidas") {
+        word.status = "learning";
+        word.interval = 1;
+        word.due = currentTime;
+        counts.learning += 1;
+      } else {
+        word.status = "new";
+        word.interval = 0;
+        word.due = 0;
+        word.reps = 0;
+        counts.new += 1;
       }
     });
 
     save();
     renderAll();
-    $("testSummary").textContent = `Evaluadas ${knownCount + unknownCount} palabras: ${unknownCount} desconocidas y ${knownCount} reconocidas.`;
-  });
+    $("placementResult").insertAdjacentHTML(
+      "beforeend",
+      `<p class="placement-applied correct">Clasificación guardada: ${counts.known.toLocaleString("es-ES")} dominadas, ` +
+      `${counts.learning.toLocaleString("es-ES")} conocidas y ${counts.new.toLocaleString("es-ES")} no conocidas.</p>`
+    );
+    $("applyPlacement").disabled = true;
+    $("applyPlacement").textContent = "Clasificación aplicada";
+  }
+
+  $("startPlacement").addEventListener("click", startPlacementTest);
+  $("submitPlacement").addEventListener("click", submitPlacementStage);
+  $("continuePlacement").addEventListener("click", continuePlacementTest);
 
   // ------------------------------------------------------------------------
   // Navegación entre secciones

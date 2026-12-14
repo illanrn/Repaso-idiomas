@@ -5,7 +5,12 @@
       "id": "fr",
       "name": "Français",
       "locale": "fr-FR",
-      "file": "data/vocabulaire-enriched.tsv"
+      "file": "data/vocabulaire-enriched.tsv",
+      "files": [
+        "data/vocabulaire-enriched.tsv",
+        "data/fr-frequency-enriched.tsv",
+        "data/fr-frequency-enriched-structured.tsv"
+      ]
     }
   ]
 }

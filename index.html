@@ -119,12 +119,12 @@
     <section id="test" class="panel hidden">
       <div class="sectionhead">
         <h2>Evaluación inicial</h2>
-        <p>Lee los textos y responde a las preguntas de vocabulario. El test empieza en A1 y avanza automáticamente hasta el primer nivel que no superes.</p>
+        <p>Lee un texto por nivel. Las palabras de ese nivel que estén en tu vocabulario aparecerán resaltadas. Pulsa las que no conozcas; las demás se consideran conocidas.</p>
       </div>
 
       <div id="placementIntro" class="placement-intro">
-        <p>Hay seis etapas, de A1 a C2. Cada etapa contiene dos textos y seis preguntas sobre palabras que aparecen en ellos. Necesitas al menos <strong>5 respuestas correctas de 6</strong> para pasar a la siguiente.</p>
-        <p>Al terminar, el vocabulario se clasificará automáticamente: los niveles inferiores serán dominados, el último nivel superado quedará como conocido y el nivel en el que te detengas y los superiores quedarán como no conocidos.</p>
+        <p>Hay una lectura más larga por nivel (A1-C2). Marca únicamente las palabras que no conoces. El sistema calcula qué porcentaje del vocabulario de cada nivel reconoces.</p>
+        <p>Para superar un nivel debes reconocer al menos el <strong>85 %</strong> de una muestra de al menos <strong>25 palabras</strong>. El test se detiene en el primer nivel que no alcances.</p>
         <p class="hint" id="placementAvailability"></p>
         <button class="btn primary" id="startPlacement">Comenzar evaluación</button>
       </div>
@@ -136,11 +136,11 @@
         </div>
         <div class="bar"><span id="placementBar" style="width:0"></span></div>
         <div id="placementReadings" class="placement-readings"></div>
-        <h3 class="placement-question-title">Comprensión del vocabulario</h3>
-        <div id="placementQuestions"></div>
+        <div class="placement-word-stats" id="placementWordStats"></div>
+        <p class="hint">Pulsa una palabra resaltada para marcarla como no conocida. Vuelve a pulsarla para quitar la marca.</p>
         <div class="between placement-controls">
-          <p id="placementHint" class="hint">Responde a las seis preguntas para comprobar esta etapa.</p>
-          <button class="btn primary" id="submitPlacement">Corregir respuestas</button>
+          <p id="placementHint" class="hint">Marca las palabras que no conoces y evalúa este nivel.</p>
+          <button class="btn primary" id="submitPlacement">Evaluar este nivel</button>
           <button class="btn primary hidden" id="continuePlacement">Siguiente etapa</button>
         </div>
         <div id="placementFeedback" class="placement-feedback hidden" aria-live="polite"></div>

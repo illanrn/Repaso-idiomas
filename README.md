@@ -44,17 +44,13 @@ El progreso se guarda en el navegador con una clave distinta por idioma. El prog
 
 ### Diagnóstico inicial
 
-El test no pide al usuario que elija su nivel. En francés presenta seis etapas consecutivas (A1, A2, B1, B2, C1 y C2), con dos lecturas y seis preguntas de significado en contexto por etapa. Se necesitan al menos 5 aciertos de 6 para avanzar. Si se obtienen 3 o 4 aciertos, se presenta una comprobación adicional de cuatro preguntas del mismo nivel; entonces se necesitan 7 aciertos sumando las dos rondas. Con 0-2 aciertos se detiene directamente.
+El diagnóstico utiliza una lectura larga por nivel (A1-C2). Las palabras del texto que existen en el TSV y cuyo nivel CEFR coincide con la etapa aparecen resaltadas y se pueden pulsar. El usuario marca únicamente las palabras que no conoce; las no marcadas se consideran conocidas. Las formas flexionadas se relacionan con el lema cuando el reconocedor morfológico puede identificarlas.
 
-Al aplicar el resultado, clasifica automáticamente todas las palabras del TSV con nivel CEFR:
+Para iniciar el test debe haber al menos 25 palabras evaluables de cada nivel dentro de las lecturas. El test exige reconocer al menos el 85 % de las palabras de cada nivel. Se avanza secuencialmente y se detiene en el primer nivel que no alcance ese porcentaje. Los niveles superiores quedan sin evaluar y se clasifican como no conocidos.
 
-- Niveles inferiores al último superado: `known` (dominadas).
-- Último nivel superado: `learning` (conocidas, pendientes de consolidación).
-- Primer nivel no superado y niveles superiores: `new` (no conocidas).
+Al aplicar el resultado, los niveles inferiores al último superado se marcan como `known` (dominadas), el último nivel superado como `learning` (conocidas) y el primer nivel no superado y los superiores como `new` (no conocidas). Las palabras `ignored` y las que no tienen nivel CEFR no se modifican. El resultado se guarda en el progreso habitual y se incluye en la copia JSON multidioma.
 
-Si no se supera A1, todos los niveles quedan como `new`. Si se supera C2, C2 queda como `learning` y los niveles inferiores como `known`. Las palabras `ignored` y las que no tienen nivel CEFR no se modifican. Antes de aplicar, se muestra un resumen y se pide confirmación. Los estados resultantes se guardan en localStorage y quedan incluidos en la copia JSON multidioma.
-
-El banco de preguntas y las lecturas francesas están definidos en `tests.js` mediante `window.PLACEMENT_TEXTS`, `window.PLACEMENT_QUIZ` y `window.PLACEMENT_RECHECK`. Para añadir otro idioma hay que definir también `window.PLACEMENT_TEXTS_BY_LANGUAGE`, `window.PLACEMENT_QUIZ_BY_LANGUAGE` y `window.PLACEMENT_RECHECK_BY_LANGUAGE` con las seis etapas. Si no existen ambos recursos completos, el test se desactiva para ese idioma.
+Los textos franceses están definidos en `tests.js` mediante `window.PLACEMENT_PASSAGES.fr`. Para otro idioma hay que añadir `window.PLACEMENT_PASSAGES_BY_LANGUAGE[languageId]` con una lectura por cada nivel. Las palabras evaluables se detectan automáticamente comparando los tokens del texto con los lemas del TSV y su nivel CEFR.
 
 ## Enriquecer el TSV
 

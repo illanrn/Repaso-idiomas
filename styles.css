@@ -27,7 +27,7 @@ button { cursor: pointer; }
 .hidden { display: none !important; }
 
 /* Estructura y cabecera */
-.shell { max-width: 1220px; margin: auto; padding: 25px 22px 60px; }
+.shell { max-width: 1680px; margin: auto; padding: 25px 22px 60px; }
 .top, .brand, .actions, .tabs, .toolbar, .between {
   display: flex;
   align-items: center;
@@ -116,7 +116,7 @@ button { cursor: pointer; }
 
 /* Tabla de vocabulario */
 .tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-table { width: 100%; min-width: 1180px; border-collapse: collapse; }
+table { width: 100%; border-collapse: collapse; }
 th {
   padding: 11px;
   background: #fafbfc;
@@ -245,3 +245,15 @@ tbody tr:hover { background: #fafbff; }
 .placement-word-stats strong { font-size: 22px; }
 .placement-word-stats span { color: var(--muted); font-size: 12px; }
 @media (max-width: 600px) { .placement-word-stats { grid-template-columns: 1fr; } }
+
+.tablewrap { overflow-x: hidden; }
+td, th { word-break: break-word; }
+.multi { position: relative; }
+.multi summary { cursor: pointer; list-style: none; user-select: none; }
+.multi summary small { color: var(--muted, #6b7280); margin-left: 4px; }
+.multi .menu { position: absolute; z-index: 20; top: 100%; left: 0; min-width: 170px; margin-top: 4px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.multi .menu label { display: flex; gap: 8px; align-items: center; padding: 5px 6px; cursor: pointer; }
+
+.summary { max-height: 46vh; overflow: auto; margin: 12px auto; text-align: left; max-width: 520px; }
+.summaryrow { display: flex; gap: 8px; align-items: baseline; padding: 4px 6px; cursor: pointer; }
+.correct { color: #15803d; } .incorrect { color: #b91c1c; }

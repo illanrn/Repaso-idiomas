@@ -1345,8 +1345,6 @@
       "Marca las palabras que no conoces. La selección se conserva al cambiar de página o de nivel.";
     $("submitPlacement").classList.remove("hidden");
     $("submitPlacement").textContent = "Calcular nivel";
-    $("continuePlacement").classList.add("hidden");
-    $("placementFeedback").classList.add("hidden");
     $("placementPagination").classList.toggle("hidden", words.length <= PLACEMENT_PAGE_SIZE);
     $("placementPageInfo").textContent =
       `${words.length.toLocaleString("es-ES")} palabras · página ${placementState.page + 1}/${pageCount}`;

@@ -640,7 +640,7 @@
   try { const saved = JSON.parse(localStorage.getItem("vocab.cols")); if (Array.isArray(saved)) ui.cols = new Set(saved); } catch (e) { /* sin preferencia guardada */ }
   function cell(key, word) {
     const v = word[key];
-    if (key === "lemma") return `<td class="word">${escapeHTML(v)}</td>`;
+    if (key === "lemma") return `<td class="word">${escapeHTML(displayLemma(word))}</td>`;
     if (key === "level") return `<td><span class="tag">${escapeHTML(v || "—")}</span></td>`;
     return `<td class="${key === "rank" ? "rank" : ""}">${escapeHTML(v || "—")}</td>`;
   }
@@ -762,21 +762,27 @@
     }).join("");
   }
 
-  function nounArticle(word) {
+  function nounGender(word) {
     if (state.language?.id !== "fr") return "";
     const pos = String(word.pos || "").toLowerCase();
-    const gender = /(^|[^a-z])f(em)?([^a-z]|$)|feminin|féminin/.test(pos) ? "f"
+    return /(^|[^a-z])f(em)?([^a-z]|$)|feminin|féminin/.test(pos) ? "f"
       : /(^|[^a-z])m(asc)?([^a-z]|$)|masculin/.test(pos) ? "m" : "";
-    const noun = /(^|[^a-z])(n|noun|nom)([^a-z]|$)|nom\s/.test(pos);
+  }
+
+  function nounArticle(word) {
+    const gender = nounGender(word);
+    if (!gender) return "";
+    const noun = /(^|[^a-z])(n|noun|nom)([^a-z]|$)|nom\s/.test(String(word.pos || "").toLowerCase());
     if (!noun && !gender) return "";
-    if (gender === "f") return /^h?[aeiouàâäéèêëïîôöùûüÿ]/i.test(word.lemma) ? "l’" : "la ";
-    if (gender === "m") return /^h?[aeiouàâäéèêëïîôöùûüÿ]/i.test(word.lemma) ? "l’" : "le ";
-    return "";
+    if (/^h?[aeiouàâäéèêëïîôöùûüÿ]/i.test(word.lemma)) return "l’";
+    return gender === "f" ? "la " : "le ";
   }
 
   function displayLemma(word) {
     const article = nounArticle(word);
-    return article ? `${article}${word.lemma}` : word.lemma;
+    const gender = nounGender(word);
+    if (!article) return word.lemma;
+    return article === "l’" ? `l’${word.lemma} (${gender}.)` : `${article}${word.lemma}`;
   }
 
   function openWordCard(id) {

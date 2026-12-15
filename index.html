@@ -64,6 +64,11 @@
         <div class="multi" id="statusMulti"></div>
         <div class="multi" id="levelMulti"></div>
         <div class="multi" id="colsMulti"></div>
+        <label class="small muted" for="pageSize">Filas</label>
+        <select id="pageSize" class="field" aria-label="Registros por página">
+          <option value="25">25</option><option value="50" selected>50</option>
+          <option value="100">100</option><option value="200">200</option>
+        </select>
         <select id="sort" class="field">
           <option value="rank">Frecuencia</option>
           <option value="alpha">Alfabético</option>
@@ -85,7 +90,10 @@
           <h2>Aprender</h2>
           <p>Las tarjetas aparecen directamente. El intervalo depende de tus aciertos y errores.</p>
         </div>
-        <select class="field" id="studyMode"><option value="mix">Mezcla de pruebas</option><option value="choice">Elegir traducción</option><option value="tf">Verdadero / falso</option><option value="reverse">Elegir la palabra</option><option value="typing">Escribir traducción</option></select>
+        <div class="study-actions">
+          <select class="field" id="studyMode"><option value="mix">Alternar ejercicios</option><option value="choice">Elegir traducción</option><option value="tf">Verdadero / falso</option><option value="reverse">Elegir la palabra</option><option value="typing">Escribir traducción</option></select>
+          <button class="btn" id="finishStudy" type="button" hidden>Finalizar sesión</button>
+        </div>
       </div>
 
       <div class="studybox">
@@ -107,31 +115,39 @@
     <section id="test" class="panel hidden">
       <div class="sectionhead">
         <h2>Evaluación inicial</h2>
-        <p>Lee un texto por nivel. Las palabras de ese nivel que estén en tu vocabulario aparecerán resaltadas. Pulsa las que no conozcas; las demás se consideran conocidas.</p>
+        <p>Recorre el diccionario completo y marca las palabras que no conoces. Puedes buscar, filtrar por nivel y cambiar de página; la selección se conserva.</p>
       </div>
 
       <div id="placementIntro" class="placement-intro">
-        <p>Hay una lectura por nivel (A1-C2). Marca únicamente las palabras que no conoces.</p>
-        <p>Se cuentan las palabras desconocidas <strong>acumuladas desde A1</strong> (25 por nivel). Superas un nivel si no pasan del <strong>15 %</strong>; el test se detiene en el primer nivel que no superes.</p>
+        <p>Se incluyen todas las palabras del TSV, clasificadas de A1 a C2. No hay fases ni una muestra arbitraria.</p>
         <p class="hint" id="placementAvailability"></p>
         <button class="btn primary" id="startPlacement">Comenzar evaluación</button>
       </div>
 
       <div id="placementRunner" class="hidden">
         <div class="placement-progress">
-          <strong id="placementStage">Etapa 1 de 6 · A1</strong>
+          <strong id="placementStage">Diccionario completo</strong>
           <span id="placementStageScore" class="muted small"></span>
         </div>
         <div class="bar"><span id="placementBar" style="width:0"></span></div>
-        <div id="placementReadings" class="placement-readings"></div>
-        <div class="placement-word-stats" id="placementWordStats"></div>
-        <p class="hint">Pulsa una palabra resaltada para marcarla como no conocida. Vuelve a pulsarla para quitar la marca.</p>
-        <div class="between placement-controls">
-          <p id="placementHint" class="hint">Marca las palabras que no conoces y evalúa este nivel.</p>
-          <button class="btn primary" id="submitPlacement">Evaluar este nivel</button>
-          <button class="btn primary hidden" id="continuePlacement">Siguiente etapa</button>
+        <div class="toolbar">
+          <input id="placementSearch" class="field search" placeholder="Buscar palabra o traducción…">
+          <select id="placementLevel" class="field" aria-label="Filtrar por nivel">
+            <option value="all">Todos los niveles</option>
+            <option>A1</option><option>A2</option><option>B1</option>
+            <option>B2</option><option>C1</option><option>C2</option>
+          </select>
         </div>
-        <div id="placementFeedback" class="placement-feedback hidden" aria-live="polite"></div>
+        <div id="placementReadings" class="placement-readings"></div>
+        <div class="pagination" id="placementPagination">
+          <span id="placementPageInfo"></span>
+          <div><button class="btn" id="placementPrev">Anterior</button> <button class="btn" id="placementNext">Siguiente</button></div>
+        </div>
+        <div class="placement-word-stats" id="placementWordStats"></div>
+        <p id="placementHint" class="hint">Marca las palabras que no conoces.</p>
+        <div class="placement-controls">
+          <button class="btn primary" id="submitPlacement">Calcular nivel</button>
+        </div>
       </div>
 
       <div id="placementResult" class="hidden"></div>

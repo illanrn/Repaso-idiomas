@@ -1,5 +1,11 @@
 # Vocabulaire
 
+> **Release 3 (entrenamiento):** pruebas mezcladas (elegir traducción, verdadero/falso, elegir la palabra, escribir). Acierto: salta sola a la siguiente. Fallo: se detiene, enseña la respuesta y la palabra vuelve a aparecer unas tarjetas después. Al terminar, resumen con todas las palabras vistas para añadir las que quieras al pool de repaso. Teclas: 1-4 eligen, Intro continúa.
+>
+> **Definiciones, fonética y ejemplos (opcional):** descarga un volcado JSONL de Wiktionnaire procesado con wiktextract (kaikki.org) y ejecuta `python tools/enrich_wiktionary.py volcado.jsonl`. Rellena `definition_fr` y `pronunciation` en `data/fr.tsv` y crea `data/examples.json`. Aún no se ha probado con un volcado real.
+
+> **Release 1 (diccionario v2 + tabla):** la app ya no carga el TSV de 80k filas (14 MB), sino `data/fr.tsv` (≈1 MB, 19k lemas limpios). Se regenera con `pip install simplemma && python tools/build_dictionary.py`. El script quita apóstrofos de elisión (l', d', j'…), une mayúsculas/minúsculas, agrupa formas flexionadas en su lema, descarta nombres propios y deja 1-3 traducciones cortas. Los niveles A1-C2 ahora salen de bandas de rango de frecuencia (600 / 1.500 / 3.500 / 7.000 / 14.000).
+
 Aplicación estática para estudiar vocabulario por frecuencia, con selección de idioma y progreso independiente para cada uno.
 
 ## Publicar en GitHub Pages
@@ -42,15 +48,11 @@ Cada TSV usa una fila de cabecera. Las columnas reconocidas son `rank` (opcional
 
 El progreso se guarda en el navegador con una clave distinta por idioma. El progreso francés de las versiones anteriores se migra automáticamente al nuevo sistema; no hace falta volver a importarlo. **Exportar copia completa** descarga un único JSON con el progreso de todos los idiomas guardados en ese navegador. **Restaurar copia** recupera todos los idiomas del archivo, aunque no estén seleccionados en ese momento; los idiomas que no estén configurados todavía conservan su progreso y lo recuperarán cuando se añadan a `languages.json`. También se admiten las copias antiguas de un solo idioma (v4) y los arrays JSON anteriores.
 
-### Diagnóstico inicial
+### Diagnóstico inicial (release 2)
 
-El diagnóstico utiliza una lectura larga por nivel (A1-C2). Las palabras del texto que existen en el TSV y cuyo nivel CEFR coincide con la etapa aparecen resaltadas y se pueden pulsar. El usuario marca únicamente las palabras que no conoce; las no marcadas se consideran conocidas. Las formas flexionadas se relacionan con el lema cuando el reconocedor morfológico puede identificarlas.
+Una lectura por nivel (A1-C2) en `tests.js`. Las palabras evaluables son los lemas de `data/fr.tsv` cuyo nivel coincide con el de la lectura; se usan las 25 primeras de cada una (misma muestra por nivel). Marcas las que no conoces. Para superar el nivel N, las desconocidas **acumuladas desde A1 hasta N** no pueden pasar del 15 %; el test para en el primer nivel no superado.
 
-Para iniciar el test debe haber al menos 25 palabras evaluables de cada nivel dentro de las lecturas. El test exige reconocer al menos el 85 % de las palabras de cada nivel. Se avanza secuencialmente y se detiene en el primer nivel que no alcance ese porcentaje. Los niveles superiores quedan sin evaluar y se clasifican como no conocidos.
-
-Al aplicar el resultado, los niveles inferiores al último superado se marcan como `known` (dominadas), el último nivel superado como `learning` (conocidas) y el primer nivel no superado y los superiores como `new` (no conocidas). Las palabras `ignored` y las que no tienen nivel CEFR no se modifican. El resultado se guarda en el progreso habitual y se incluye en la copia JSON multidioma.
-
-Los textos franceses están definidos en `tests.js` mediante `window.PLACEMENT_PASSAGES.fr`. Para otro idioma hay que añadir `window.PLACEMENT_PASSAGES_BY_LANGUAGE[languageId]` con una lectura por cada nivel. Las palabras evaluables se detectan automáticamente comparando los tokens del texto con los lemas del TSV y su nivel CEFR.
+Resultado: el último nivel superado queda como `learning` (conocidas), los inferiores como `known` (dominadas) y el no superado y los superiores como `new`. Las `ignored` y las sin nivel no se tocan. Si cambias el TSV, comprueba que cada lectura sigue teniendo ≥25 palabras de su nivel.
 
 ## Enriquecer el TSV
 

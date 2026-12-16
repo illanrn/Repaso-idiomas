@@ -44,7 +44,8 @@
       <div class="stats">
         <div class="stat"><small>En vocabulario</small><div class="num" id="total">0</div></div>
         <div class="stat"><small>Dominadas</small><div class="num" id="knownN">0</div></div>
-        <div class="stat"><small>Conocidas</small><div class="num" id="learningN">0</div></div>
+        <div class="stat"><small>Conocidas</small><div class="num" id="knownOnlyN">0</div></div>
+        <div class="stat"><small>Aprendiendo</small><div class="num" id="learningN">0</div></div>
         <div class="stat"><small>No conocidas</small><div class="num" id="newN">0</div></div>
       </div>
       <div class="bar"><span id="progress" style="width:0"></span></div>
@@ -64,6 +65,7 @@
         <div class="multi" id="statusMulti"></div>
         <div class="multi" id="levelMulti"></div>
         <div class="multi" id="colsMulti"></div>
+        <select id="pageSize" class="field" aria-label="Registros por página"><option value="25">25 por página</option><option value="50">50 por página</option><option value="100">100 por página</option><option value="250">250 por página</option></select>
         <select id="sort" class="field">
           <option value="rank">Frecuencia</option>
           <option value="alpha">Alfabético</option>
@@ -86,6 +88,7 @@
           <p>Las tarjetas aparecen directamente. El intervalo depende de tus aciertos y errores.</p>
         </div>
         <select class="field" id="studyMode"><option value="mix">Mezcla de pruebas</option><option value="choice">Elegir traducción</option><option value="tf">Verdadero / falso</option><option value="reverse">Elegir la palabra</option><option value="typing">Escribir traducción</option></select>
+        <button class="btn" id="finishStudy">Finalizar y ver resumen</button>
       </div>
 
       <div class="studybox">

@@ -1,5 +1,7 @@
 # Vocabulaire
 
+> **Release 4:** (1) niveles recalculados con `python tools/assign_levels.py` (mezcla frecuencia en subtítulos + nivel en manuales FLELex; ejecútalo una vez sobre tu `data/fr.tsv`). (2) Test de nivel en una sola pantalla: las 6 lecturas, todas las palabras del vocabulario seleccionables, un único botón «Calcular mi nivel». (3) Estados: No conocida → Aprendiendo → Conocida (se repasa) → Dominada (no se repasa). Intervalos 1, 3, 7, 15, 33, 73 días; conocida desde 7 días, dominada desde 60. (4) Entrenamiento sin fin con «Finalizar y ver resumen» y artículo/género en los sustantivos. (5) Registros por página (25/50/100/250). (6) El progreso se guarda compacto (solo estados y repasos).
+
 > **Release 3 (entrenamiento):** pruebas mezcladas (elegir traducción, verdadero/falso, elegir la palabra, escribir). Acierto: salta sola a la siguiente. Fallo: se detiene, enseña la respuesta y la palabra vuelve a aparecer unas tarjetas después. Al terminar, resumen con todas las palabras vistas para añadir las que quieras al pool de repaso. Teclas: 1-4 eligen, Intro continúa.
 >
 > **Definiciones, fonética y ejemplos (opcional):** descarga un volcado JSONL de Wiktionnaire procesado con wiktextract (kaikki.org) y ejecuta `python tools/enrich_wiktionary.py volcado.jsonl`. Rellena `definition_fr` y `pronunciation` en `data/fr.tsv` y crea `data/examples.json`. Aún no se ha probado con un volcado real.

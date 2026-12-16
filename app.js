@@ -664,9 +664,18 @@
   function buildMulti(id, label, options, set, onChange) {
     const root = $(id);
     const paint = () => {
-      root.innerHTML = `<details><summary class="field">${label} <small>${set.size}/${options.length}</small></summary><div class="menu">${options.map(([v, t]) => `<label><input type="checkbox" value="${v}" ${set.has(v) ? "checked" : ""}> ${t}</label>`).join("")}</div></details>`;
+      root.innerHTML = `<details><summary class="field">${label} <small>${set.size}/${options.length}</small></summary><div class="menu"><div class="menu-actions"><button type="button" class="linkbtn" data-all>Todos</button> · <button type="button" class="linkbtn" data-none>Ninguno</button></div>${options.map(([v, t]) => `<label><input type="checkbox" value="${v}" ${set.has(v) ? "checked" : ""}> ${t}</label>`).join("")}</div></details>`;
     };
     paint();
+    root.addEventListener("click", (event) => {
+      const all = event.target.closest("[data-all]"), none = event.target.closest("[data-none]");
+      if (!all && !none) return;
+      set.clear();
+      if (all) options.forEach(([v]) => set.add(v));
+      root.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked = Boolean(all); });
+      root.querySelector("small").textContent = `${set.size}/${options.length}`;
+      onChange();
+    });
     root.addEventListener("change", (event) => {
       const box = event.target.closest("input[type=checkbox]");
       if (!box) return;
@@ -833,9 +842,18 @@
     $("modalroot").innerHTML = "";
   }
 
+  // Índice lema normalizado -> palabra. Se reconstruye solo si cambia la lista (antes cada búsqueda recorría las 19.000 palabras).
+  let lemmaIndex = null;
   function findWordByLemma(lemma) {
-    const key = normalize(lemma);
-    return state.words.find((word) => normalize(word.lemma) === key);
+    if (!lemmaIndex || lemmaIndex.words !== state.words || lemmaIndex.size !== state.words.length) {
+      const map = new Map();
+      for (const word of state.words) {
+        const key = normalize(word.lemma);
+        if (!map.has(key)) map.set(key, word);
+      }
+      lemmaIndex = { words: state.words, size: state.words.length, map };
+    }
+    return lemmaIndex.map.get(normalize(lemma));
   }
 
   function addWord(term) {
@@ -1067,7 +1085,12 @@
   // Mezcla de pruebas: elegir traducción, verdadero/falso, palabra a partir de la traducción y escribir.
   function renderExercise(word) {
     let mode = $("studyMode").value;
-    if (mode === "mix") mode = ["choice", "choice", "tf", "reverse", "typing"][Math.floor(Math.random() * 5)];
+    if (mode === "mix") { // palabras recién empezadas: pruebas fáciles; palabras ya conocidas: reconocer la palabra y escribirla
+      const stage = word.status === "known" ? 2 : word.status === "learning" && (word.interval || 0) >= 3 ? 1 : 0;
+      const weights = [{ choice: 5, tf: 3, reverse: 1, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 1 }, { choice: 1, tf: 1, reverse: 3, typing: 4 }][stage];
+      let roll = Math.random() * Object.values(weights).reduce((a, b) => a + b, 0);
+      mode = Object.keys(weights).find((key) => (roll -= weights[key]) < 0);
+    }
     const prompt = $("promptArea");
     const choiceButtons = (items, label, isCorrect) => {
       prompt.innerHTML = `<p class="muted small">${label}</p><div class="choices">${items.map((t, i) => `<button class="choice" data-i="${i}">${i + 1}. ${escapeHTML(t)}</button>`).join("")}</div>`;
@@ -1097,6 +1120,19 @@
     }
   }
 
+  // Registro diario de repasos (para el panel de progreso): { "2026-12-16": [intentos, aciertos] }
+  const logKey = () => `vocab.log.${state.language?.id || "x"}`;
+  const dayKey = (ms = Date.now()) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey())) || {}; } catch (e) { return {}; } };
+  function logReview(correct) {
+    try {
+      const log = readLog(), key = dayKey(), entry = log[key] || [0, 0];
+      log[key] = [entry[0] + 1, entry[1] + (correct ? 1 : 0)];
+      Object.keys(log).sort().slice(0, -90).forEach((k) => delete log[k]);
+      localStorage.setItem(logKey(), JSON.stringify(log));
+    } catch (e) { /* sin registro */ }
+  }
+
   function submitAnswer(correct) {
     if (!state.current || state.answered) return;
     state.answered = true;
@@ -1104,6 +1140,7 @@
     const retry = state.retried.has(word.id);
     if (!retry) {
       updateSchedule(word, correct);
+      logReview(correct);
       state.seen.set(word.id, { word, ok: correct });
       save();
       updateStatistics();
@@ -1262,10 +1299,8 @@
     $("placementRunner").classList.add("hidden");
     $("placementResult").classList.add("hidden");
 
-    const availability = PLACEMENT_LEVELS.map((level) => {
-      const count = getPlacementCandidateWords(level).size;
-      return { level, count };
-    });
+    const pool = [...placementPool().values()];
+    const availability = PLACEMENT_LEVELS.map((level) => ({ level, count: pool.filter((w) => levelOf(w) === level).length }));
     const insufficient = availability.filter((item) => item.count < PLACEMENT_MIN_WORDS);
     $("startPlacement").disabled = insufficient.length > 0;
     $("placementAvailability").textContent = insufficient.length
@@ -1489,15 +1524,65 @@
   $("continuePlacement").addEventListener("click", continuePlacementTest);
 
   // ------------------------------------------------------------------------
+  // Panel de progreso
+  // ------------------------------------------------------------------------
+  const DASH_STATES = [["mastered", "Dominadas"], ["known", "Conocidas"], ["learning", "Aprendiendo"], ["new", "No conocidas"]];
+  let dashView = "pct";
+  function renderDashboard() {
+    const nf = (n) => Number(n).toLocaleString("es-ES");
+    const words = state.words.filter((w) => w.status !== "ignored" && PLACEMENT_LEVELS.includes(levelOf(w)));
+    const byLevel = PLACEMENT_LEVELS.map((level) => {
+      const ws = words.filter((w) => levelOf(w) === level), counts = {};
+      DASH_STATES.forEach(([s]) => { counts[s] = ws.filter((w) => w.status === s).length; });
+      return { level, total: ws.length, counts };
+    });
+    const max = Math.max(1, ...byLevel.map((l) => l.total));
+    const solid = (l) => l.total ? (l.counts.mastered + l.counts.known) / l.total : 0;
+    const work = byLevel.find((l) => l.total && solid(l) < 0.8) || byLevel[byLevel.length - 1];
+    const t = now(), due = state.words.filter((w) => (w.status === "learning" || w.status === "known") && (w.due || 0) <= t && w.reps > 0).length;
+    const fresh = state.words.filter((w) => w.status === "new" && levelOf(w) === work.level && !isFunctionWord(w.lemma) && (w.es || w.en)).length;
+    const known = state.words.filter((w) => w.status === "known" || w.status === "mastered");
+    const coverage = known.reduce((sum, w) => sum + (Number(w.freq) || 0), 0) / 10000; // per_million → % de un texto típico
+    const log = readLog(), today = dayKey(), todayEntry = log[today] || [0, 0];
+    let streak = 0;
+    for (let k = log[today] ? 0 : 1; log[dayKey(Date.now() - k * DAY)]; k++) streak++;
+    const days = Array.from({ length: 14 }, (_, i) => dayKey(Date.now() - (13 - i) * DAY));
+    const dayMax = Math.max(1, ...days.map((d) => (log[d] || [0])[0]));
+    const future = Array.from({ length: 7 }, (_, i) => state.words.filter((w) => (w.status === "learning" || w.status === "known") && w.reps > 0 &&
+      (i === 0 ? (w.due || 0) < t + DAY : (w.due || 0) >= t + i * DAY && (w.due || 0) < t + (i + 1) * DAY)).length);
+    const futMax = Math.max(1, ...future);
+    const bar = (value, maxValue, cls = "") => `<span class="vbar ${cls}" style="height:${Math.round((value / maxValue) * 100)}%" title="${value}"></span>`;
+    $("dashBody").innerHTML = `
+      <div class="dash-next"><div><strong>Por dónde seguir</strong><p>${work.total ? `Estás trabajando <b>${work.level}</b>: ya conoces o dominas el ${Math.round(solid(work) * 100)} % de sus palabras.` : "Haz el test de nivel o empieza a estudiar para ver recomendaciones."}
+        Tienes <b>${nf(due)}</b> repasos pendientes y <b>${nf(fresh)}</b> palabras nuevas de ${work.level}.</p></div><button class="btn primary" id="dashStudy">Estudiar ahora</button></div>
+      <div class="stats">
+        <div class="stat"><small>Cobertura de un texto típico</small><div class="num">${coverage.toFixed(1)}%</div></div>
+        <div class="stat"><small>Hoy (aciertos/intentos)</small><div class="num">${todayEntry[1]}/${todayEntry[0]}</div></div>
+        <div class="stat"><small>Racha de días</small><div class="num">${streak}</div></div>
+        <div class="stat"><small>Repasos pendientes</small><div class="num">${nf(due)}</div></div>
+        <div class="stat"><small>Conocidas + dominadas</small><div class="num">${nf(known.length)}</div></div>
+      </div>
+      <h3>Palabras por nivel y estado</h3>
+      <div class="legend">${DASH_STATES.map(([s, n]) => `<span><i class="dot s-${s}"></i>${n}</span>`).join("")}</div>
+      ${byLevel.map((l) => `<div class="hrow"><b>${l.level}</b><div class="hbar" style="width:${dashView === "pct" ? 100 : Math.max(4, Math.round((l.total / max) * 100))}%">${DASH_STATES.map(([s, n]) => l.counts[s] ? `<span class="s-${s}" style="flex:${l.counts[s]}" title="${n}: ${nf(l.counts[s])}">${dashView === "pct" ? Math.round((l.counts[s] / l.total) * 100) + (l.counts[s] / l.total > 0.07 ? "%" : "") : l.counts[s] / l.total > 0.12 ? nf(l.counts[s]) : ""}</span>` : "").join("")}</div><small class="muted">${nf(l.total)}</small></div>`).join("")}
+      <div class="seg"><button class="btn ${dashView === "pct" ? "primary" : ""}" data-dview="pct">Ver en %</button> <button class="btn ${dashView === "n" ? "primary" : ""}" data-dview="n">Ver en número</button></div>
+      <div class="dash-two"><div><h3>Repasos de los próximos 7 días</h3><div class="vchart">${future.map((v) => bar(v, futMax, "fut")).join("")}</div><div class="vlabels">${future.map((v, i) => `<span>${i === 0 ? "hoy" : "+" + i}<br>${v}</span>`).join("")}</div></div>
+        <div><h3>Actividad (últimos 14 días)</h3><div class="vchart">${days.map((d) => bar((log[d] || [0])[0], dayMax)).join("")}</div><div class="vlabels">${days.map((d) => `<span>${d.slice(8)}</span>`).join("")}</div></div></div>`;
+    $("dashStudy").addEventListener("click", () => document.querySelector('[data-tab="study"]').click());
+    $("dashBody").querySelectorAll("[data-dview]").forEach((b) => b.addEventListener("click", () => { dashView = b.dataset.dview; renderDashboard(); }));
+  }
+
+  // ------------------------------------------------------------------------
   // Navegación entre secciones
   // ------------------------------------------------------------------------
   document.querySelectorAll(".tab").forEach((button) => {
     button.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab === button));
-      ["words", "study", "test", "read"].forEach((sectionId) => {
+      ["words", "study", "dashboard", "test", "read"].forEach((sectionId) => {
         $(sectionId).classList.toggle("hidden", sectionId !== button.dataset.tab);
       });
-      $("overview").classList.toggle("hidden", button.dataset.tab === "read");
+      $("overview").classList.toggle("hidden", button.dataset.tab === "read" || button.dataset.tab === "dashboard");
+      if (button.dataset.tab === "dashboard") renderDashboard();
     });
   });
 

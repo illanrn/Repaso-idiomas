@@ -652,7 +652,9 @@
   const COLS = [["rank", "#"], ["lemma", "Palabra"], ["pronunciation", "Pronunciación"], ["pos", "Categoría"], ["level", "Nivel"], ["es", "Español"], ["en", "Inglés"]];
   const STATUSES = [["new", "No conocida"], ["learning", "Aprendiendo"], ["known", "Conocida"], ["mastered", "Dominada"], ["ignored", "Omitida"]];
   const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => [l, l]);
-  const ui = { status: new Set(STATUSES.map((s) => s[0])), level: new Set(LEVELS.map((l) => l[0])), cols: new Set(window.innerWidth < 700 ? ["lemma", "level", "es"] : ["rank", "lemma", "pos", "level", "es", "en"]) };
+  const savedModes = (() => { try { return JSON.parse(localStorage.getItem("vocab.modes")); } catch (e) { return null; } })();
+  const MODES = [["choice", "Elegir traducción"], ["reverse", "Elegir la palabra"], ["typing", "Escribir"], ["tf", "Verdadero / falso"]];
+  const ui = { modes: new Set(Array.isArray(savedModes) ? savedModes : ["choice", "reverse", "typing"]), status: new Set(STATUSES.map((s) => s[0])), level: new Set(LEVELS.map((l) => l[0])), cols: new Set(window.innerWidth < 700 ? ["lemma", "level", "es"] : ["rank", "lemma", "pos", "level", "es", "en"]) };
   try { const saved = JSON.parse(localStorage.getItem("vocab.cols")); if (Array.isArray(saved)) ui.cols = new Set(saved); } catch (e) { /* sin preferencia guardada */ }
   function cell(key, word) {
     const v = word[key];
@@ -689,6 +691,10 @@
   buildMulti("levelMulti", "Nivel", LEVELS, ui.level, () => { state.page = 0; renderTable(); });
   $("pageSize").value = String(pageSize);
   $("pageSize").addEventListener("change", () => { pageSize = Number($("pageSize").value); localStorage.setItem("vocab.pageSize", pageSize); state.page = 0; renderTable(); });
+  buildMulti("modesMulti", "Pruebas", MODES, ui.modes, () => localStorage.setItem("vocab.modes", JSON.stringify([...ui.modes])));
+  let poolCap = Number(localStorage.getItem("vocab.poolCap")) || 30;
+  $("poolCap").value = String(poolCap);
+  $("poolCap").addEventListener("change", () => { poolCap = Number($("poolCap").value); localStorage.setItem("vocab.poolCap", poolCap); });
   buildMulti("colsMulti", "Columnas", COLS, ui.cols, () => { localStorage.setItem("vocab.cols", JSON.stringify([...ui.cols])); renderTable(); });
 
   function renderTable() {
@@ -1033,9 +1039,12 @@
       return selected;
     }
 
+    const learningNow = state.words.filter((word) => word.status === "learning").length;
+    const newAllowed = Math.max(0, Math.min(8, poolCap - learningNow));
     return [
-      ...weightedSample(overdue, 22),
-      ...weightedSample(newWords, 8)
+      ...weightedSample(overdue.filter((word) => word.status === "learning"), 22),
+      ...weightedSample(overdue.filter((word) => word.status !== "learning"), 22),
+      ...weightedSample(newWords, newAllowed)
     ];
   }
 
@@ -1084,13 +1093,14 @@
 
   // Mezcla de pruebas: elegir traducción, verdadero/falso, palabra a partir de la traducción y escribir.
   function renderExercise(word) {
-    let mode = $("studyMode").value;
-    if (mode === "mix") { // palabras recién empezadas: pruebas fáciles; palabras ya conocidas: reconocer la palabra y escribirla
-      const stage = word.status === "known" ? 2 : word.status === "learning" && (word.interval || 0) >= 3 ? 1 : 0;
-      const weights = [{ choice: 5, tf: 3, reverse: 1, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 1 }, { choice: 1, tf: 1, reverse: 3, typing: 4 }][stage];
-      let roll = Math.random() * Object.values(weights).reduce((a, b) => a + b, 0);
-      mode = Object.keys(weights).find((key) => (roll -= weights[key]) < 0);
-    }
+    const enabled = MODES.map(([m]) => m).filter((m) => ui.modes.has(m));
+    if (!enabled.length) enabled.push("choice");
+    // Palabras recién empezadas: pruebas fáciles; palabras ya conocidas: reconocer la palabra y escribirla.
+    const stage = word.status === "known" ? 2 : word.status === "learning" && (word.interval || 0) >= 3 ? 1 : 0;
+    const base = [{ choice: 5, tf: 3, reverse: 1, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 1 }, { choice: 1, tf: 1, reverse: 3, typing: 4 }][stage];
+    const weights = Object.fromEntries(enabled.map((m) => [m, base[m]]));
+    let roll = Math.random() * Object.values(weights).reduce((x, y) => x + y, 0);
+    const mode = roll > 0 ? enabled.find((m) => (roll -= weights[m]) < 0) : enabled[Math.floor(Math.random() * enabled.length)];
     const prompt = $("promptArea");
     const choiceButtons = (items, label, isCorrect) => {
       prompt.innerHTML = `<p class="muted small">${label}</p><div class="choices">${items.map((t, i) => `<button class="choice" data-i="${i}">${i + 1}. ${escapeHTML(t)}</button>`).join("")}</div>`;
@@ -1161,13 +1171,24 @@
     const seen = [...state.seen.values()];
     $("studycount").textContent = "Sesión terminada";
     $("cardword").textContent = seen.length ? `${seen.filter((s) => s.ok).length}/${seen.length} aciertos` : "No hay palabras pendientes";
-    $("cardmeta").textContent = seen.length ? "Marca las palabras que quieras añadir al pool de aprender (se repasarán en la próxima sesión)." : "Importa más vocabulario o vuelve más tarde.";
-    $("promptArea").innerHTML = seen.length ? `<div class="summary">${seen.map(({ word, ok }, i) => `<label class="summaryrow"><input type="checkbox" data-s="${i}" ${ok ? "" : "checked"}> <span class="${ok ? "correct" : "incorrect"}">${ok ? "✓" : "✗"}</span> <b>${escapeHTML(withArticle(word))}</b> <span class="muted">${escapeHTML(glossOf(word))}</span></label>`).join("")}</div>
-      <button class="btn primary" id="addToPool">Añadir seleccionadas al pool</button>` : "";
+    const learningNow = state.words.filter((word) => word.status === "learning").length;
+    $("cardmeta").textContent = seen.length ? "Elige el estado de cada palabra. «Aprendiendo» las seguirás repasando; «Dominada» u «Omitida» no vuelven a salir." : `No hay repasos pendientes. Tienes ${learningNow} palabras aprendiendo (máximo ${poolCap}): sube el máximo o vuelve mañana.`;
+    const STATE_OPTIONS = [["learning", "Aprendiendo"], ["known", "Conocida"], ["mastered", "Dominada"], ["ignored", "Omitida"], ["new", "No conocida"]];
+    $("promptArea").innerHTML = seen.length ? `<div class="summary">${seen.map(({ word, ok }, i) => `<div class="summaryrow"><span class="${ok ? "correct" : "incorrect"}">${ok ? "✓" : "✗"}</span> <b>${escapeHTML(withArticle(word))}</b> <span class="muted grow">${escapeHTML(glossOf(word))}</span>
+        <select class="field" data-s="${i}">${STATE_OPTIONS.map(([v, t]) => `<option value="${v}" ${word.status === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>`).join("")}</div>
+      <button class="btn primary" id="addToPool">Guardar estados</button>` : "";
     if (seen.length) $("addToPool").addEventListener("click", () => {
-      $("promptArea").querySelectorAll("[data-s]:checked").forEach((box) => { const w = seen[Number(box.dataset.s)].word; w.status = "learning"; w.due = now(); });
+      $("promptArea").querySelectorAll("select[data-s]").forEach((sel) => {
+        const w = seen[Number(sel.dataset.s)].word, s = sel.value;
+        if (s === w.status) return;
+        w.status = s;
+        if (s === "learning") { w.due = now(); w.interval = Math.min(w.interval || 0, 3); }
+        else if (s === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; }
+        else if (s === "mastered") { w.interval = 60; w.due = 0; }
+        else if (s === "new") { w.interval = 0; w.due = 0; w.reps = 0; }
+      });
       save(); renderAll();
-      $("promptArea").innerHTML = `<p class="correct">Añadidas al pool.</p>`;
+      $("promptArea").innerHTML = `<p class="correct">Estados guardados.</p>`;
     });
     $("nextCard").textContent = "Nueva sesión";
     $("studyControls").classList.remove("hidden");
@@ -1192,9 +1213,6 @@
   $("skipCard").addEventListener("click", () => {
     if (state.current) state.queue.push(state.current);
     showNextCard();
-  });
-  $("studyMode").addEventListener("change", () => {
-    if (state.current && !state.answered) renderExercise(state.current);
   });
   $("startStudy").addEventListener("click", () => {
     document.querySelector('[data-tab="study"]').click();
@@ -1527,7 +1545,39 @@
   // Panel de progreso
   // ------------------------------------------------------------------------
   const DASH_STATES = [["mastered", "Dominadas"], ["known", "Conocidas"], ["learning", "Aprendiendo"], ["new", "No conocidas"]];
-  let dashView = "pct";
+  let dashView = "pct", wordView = "close";
+  const WORD_VIEWS = [["close", "Cerca de dominar"], ["hard", "Más difíciles"], ["new", "Recién empezadas"]];
+  function wordTable() {
+    const t = now(), worked = state.words.filter((w) => (w.status === "learning" || w.status === "known") && w.reps > 0);
+    const sorters = { close: (a, b) => (b.interval || 0) - (a.interval || 0) || (b.streak || 0) - (a.streak || 0),
+      hard: (a, b) => (b.lapses || 0) - (a.lapses || 0) || (a.interval || 0) - (b.interval || 0),
+      new: (a, b) => (a.interval || 0) - (b.interval || 0) || (b.last || 0) - (a.last || 0) };
+    const list = (wordView === "hard" ? worked.filter((w) => w.lapses) : worked).sort(sorters[wordView]).slice(0, 20);
+    if (!list.length) return `<p class="muted">Aún no hay palabras trabajadas en esta vista. Estudia unas cuantas y vuelve.</p>`;
+    const label = { learning: "Aprendiendo", known: "Conocida" };
+    return `<div class="tablewrap"><table><thead><tr><th>Palabra</th><th>Significado</th><th>Estado</th><th>Hacia dominada</th><th>Repasos</th><th>Fallos</th><th>Próximo</th></tr></thead><tbody>${list.map((w) => {
+      const days = Math.round(((w.due || 0) - t) / DAY);
+      return `<tr><td class="word">${escapeHTML(withArticle(w))}</td><td>${escapeHTML(glossOf(w))}</td><td>${label[w.status]}</td><td><div class="mini"><span style="width:${Math.min(100, Math.round(((w.interval || 0) / 60) * 100))}%"></span></div></td><td>${w.reps || 0}</td><td>${w.lapses || 0}</td><td>${days <= 0 ? "hoy" : "en " + days + " d"}</td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  }
+  const HEAT_COLORS = { mastered: "#15803d", known: "#65a30d", learning: "#d97706", new: "#e2e8f0", ignored: "#94a3b8" };
+  function drawHeatmap() {
+    const canvas = $("heat"), cell = 6, words = state.words;
+    const width = Math.floor(((canvas.parentElement.clientWidth || 900) - 2) / cell) * cell, cols = width / cell, rows = Math.ceil(words.length / cols);
+    canvas.width = width; canvas.height = rows * cell;
+    const ctx = canvas.getContext && canvas.getContext("2d");
+    if (!ctx) return;
+    words.forEach((w, i) => { ctx.fillStyle = HEAT_COLORS[w.status] || HEAT_COLORS.new; ctx.fillRect((i % cols) * cell, Math.floor(i / cols) * cell, cell - 1, cell - 1); });
+    const tip = $("heatTip");
+    canvas.onmousemove = (event) => {
+      const box = canvas.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
+      const w = words[Math.floor(y / cell) * cols + Math.floor(x / cell)];
+      if (!w) return tip.classList.add("hidden");
+      tip.textContent = `#${w.rank} ${w.lemma} · ${w.level} · ${(DASH_STATES.find(([s]) => s === w.status) || ["", "Omitida"])[1]}`;
+      tip.style.left = `${x + 12}px`; tip.style.top = `${y + 12}px`; tip.classList.remove("hidden");
+    };
+    canvas.onmouseleave = () => tip.classList.add("hidden");
+  }
   function renderDashboard() {
     const nf = (n) => Number(n).toLocaleString("es-ES");
     const words = state.words.filter((w) => w.status !== "ignored" && PLACEMENT_LEVELS.includes(levelOf(w)));
@@ -1566,8 +1616,16 @@
       <div class="legend">${DASH_STATES.map(([s, n]) => `<span><i class="dot s-${s}"></i>${n}</span>`).join("")}</div>
       ${byLevel.map((l) => `<div class="hrow"><b>${l.level}</b><div class="hbar" style="width:${dashView === "pct" ? 100 : Math.max(4, Math.round((l.total / max) * 100))}%">${DASH_STATES.map(([s, n]) => l.counts[s] ? `<span class="s-${s}" style="flex:${l.counts[s]}" title="${n}: ${nf(l.counts[s])}">${dashView === "pct" ? Math.round((l.counts[s] / l.total) * 100) + (l.counts[s] / l.total > 0.07 ? "%" : "") : l.counts[s] / l.total > 0.12 ? nf(l.counts[s]) : ""}</span>` : "").join("")}</div><small class="muted">${nf(l.total)}</small></div>`).join("")}
       <div class="seg"><button class="btn ${dashView === "pct" ? "primary" : ""}" data-dview="pct">Ver en %</button> <button class="btn ${dashView === "n" ? "primary" : ""}" data-dview="n">Ver en número</button></div>
+      <h3>Mapa de palabras <small class="muted">(una casilla por palabra, de más a menos frecuente)</small></h3>
+      <div class="legend">${DASH_STATES.map(([s, n]) => `<span><i class="dot s-${s}"></i>${n}</span>`).join("")}<span><i class="dot s-ignored"></i>Omitidas</span></div>
+      <canvas id="heat" class="heat"></canvas><div id="heatTip" class="heattip hidden"></div>
+      <h3>Palabras</h3>
+      <div class="seg">${WORD_VIEWS.map(([v, t]) => `<button class="btn ${wordView === v ? "primary" : ""}" data-wview="${v}">${t}</button>`).join("")}</div>
+      ${wordTable()}
       <div class="dash-two"><div><h3>Repasos de los próximos 7 días</h3><div class="vchart">${future.map((v) => bar(v, futMax, "fut")).join("")}</div><div class="vlabels">${future.map((v, i) => `<span>${i === 0 ? "hoy" : "+" + i}<br>${v}</span>`).join("")}</div></div>
         <div><h3>Actividad (últimos 14 días)</h3><div class="vchart">${days.map((d) => bar((log[d] || [0])[0], dayMax)).join("")}</div><div class="vlabels">${days.map((d) => `<span>${d.slice(8)}</span>`).join("")}</div></div></div>`;
+    drawHeatmap();
+    $("dashBody").querySelectorAll("[data-wview]").forEach((b) => b.addEventListener("click", () => { wordView = b.dataset.wview; renderDashboard(); }));
     $("dashStudy").addEventListener("click", () => document.querySelector('[data-tab="study"]').click());
     $("dashBody").querySelectorAll("[data-dview]").forEach((b) => b.addEventListener("click", () => { dashView = b.dataset.dview; renderDashboard(); }));
   }

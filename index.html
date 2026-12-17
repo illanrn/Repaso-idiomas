@@ -88,7 +88,8 @@
           <h2>Aprender</h2>
           <p>Las tarjetas aparecen directamente. El intervalo depende de tus aciertos y errores.</p>
         </div>
-        <select class="field" id="studyMode"><option value="mix">Mezcla de pruebas</option><option value="choice">Elegir traducción</option><option value="tf">Verdadero / falso</option><option value="reverse">Elegir la palabra</option><option value="typing">Escribir traducción</option></select>
+        <div class="multi" id="modesMulti"></div>
+        <select class="field" id="poolCap" title="Máximo de palabras en aprendizaje a la vez: al llegar, no entran palabras nuevas"><option value="15">Máx. 15 aprendiendo</option><option value="30">Máx. 30 aprendiendo</option><option value="50">Máx. 50 aprendiendo</option><option value="100">Máx. 100 aprendiendo</option></select>
         <button class="btn" id="finishStudy">Finalizar y ver resumen</button>
       </div>
 

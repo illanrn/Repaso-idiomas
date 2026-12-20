@@ -369,7 +369,10 @@
       renderAll();
       alert("Copia restaurada correctamente.");
     } catch (error) {
-      alert(`No se pudo restaurar: ${error.message}`);
+      const quota = error?.name === "QuotaExceededError" || /quota/i.test(error?.message || "");
+      alert(quota
+        ? "No se pudo restaurar: el navegador no tiene espacio. Recarga la página con la caché vaciada (por si aún usa una versión antigua) y vuelve a intentarlo. El almacenamiento se comparte con otras páginas de illanrn.github.io."
+        : `No se pudo restaurar: ${error.message}`);
     } finally {
       event.target.value = "";
     }
@@ -577,7 +580,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file}`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v7b`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);

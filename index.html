@@ -2,12 +2,12 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f4f6f9">
   <title>Vocabulaire — vocabulario por idiomas</title>
   <link rel="stylesheet" href="styles.css">
-  <script src="tests.js?v=7b" defer></script>
-  <script src="app.js?v=7b" defer></script>
+  <script src="tests.js?v=8" defer></script>
+  <script src="app.js?v=8" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -90,12 +90,14 @@
         </div>
         <div class="multi" id="modesMulti"></div>
         <select class="field" id="poolCap" title="Máximo de palabras en aprendizaje a la vez: al llegar, no entran palabras nuevas"><option value="15">Máx. 15 aprendiendo</option><option value="30">Máx. 30 aprendiendo</option><option value="50">Máx. 50 aprendiendo</option><option value="100">Máx. 100 aprendiendo</option></select>
+        <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
         <button class="btn" id="finishStudy">Finalizar y ver resumen</button>
       </div>
 
       <div class="studybox">
         <div class="muted small" id="studycount">Preparando sesión…</div>
         <div class="studyword" id="cardword">Importa la lista</div>
+        <button class="btn speak hidden" id="speakBtn" aria-label="Escuchar la palabra">🔊 Escuchar</button>
         <div class="muted" id="cardmeta"></div>
         <div id="promptArea"></div>
         <div class="studyanswer" id="feedback" aria-live="polite"></div>

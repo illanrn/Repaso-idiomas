@@ -292,12 +292,18 @@
       };
     }
 
+    const logs = {};
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith("vocab.log.")) { try { logs[key.slice(10)] = JSON.parse(localStorage.getItem(key)); } catch (e) { /* registro dañado */ } }
+    }
     const backup = {
       app: "Vocabulaire",
       format: "vocabulaire-multilingual-backup",
       version: 5,
       exported: new Date().toISOString(),
-      languages
+      languages,
+      logs
     };
 
     downloadFile(
@@ -339,6 +345,9 @@
         }
 
         if (!restored.length) throw new Error("La copia no contiene datos de idiomas válidos.");
+        for (const [languageId, log] of Object.entries(parsed.logs || {})) {
+          if (/^[a-z0-9_-]{2,12}$/.test(languageId) && log && typeof log === "object") localStorage.setItem(`vocab.log.${languageId}`, JSON.stringify(log));
+        }
         state.dirtyLanguages.clear();
         if (state.language && restored.includes(state.language.id)) {
           await loadLanguage(state.language.id, { discardCurrent: true }); // vuelve a leer el TSV y mezcla el progreso restaurado
@@ -580,7 +589,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v7b`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v8`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -691,7 +700,7 @@
   try { const saved = JSON.parse(localStorage.getItem("vocab.cols")); if (Array.isArray(saved)) ui.cols = new Set(saved); } catch (e) { /* sin preferencia guardada */ }
   function cell(key, word) {
     const v = word[key];
-    if (key === "lemma") return `<td class="word">${escapeHTML(v)}</td>`;
+    if (key === "lemma") return `<td class="word" data-k="lemma">${escapeHTML(v)}</td>`;
     if (key === "level") return `<td><span class="tag">${escapeHTML(v || "—")}</span></td>`;
     return `<td class="${key === "rank" ? "rank" : ""}">${escapeHTML(v || "—")}</td>`;
   }
@@ -826,11 +835,12 @@
     const word = findWordById(id);
     if (!word) return;
 
+    setTimeout(() => $("cardSpeak")?.addEventListener("click", () => speak(speechText(word))), 0);
     $("modalroot").innerHTML = `
       <div class="modalback" id="modalBackdrop">
         <div class="modal">
           <div class="between">
-            <h3>${escapeHTML(word.lemma)} <span class="muted small">${word.rank ? `#${word.rank}` : "añadida"}</span></h3>
+            <h3>${escapeHTML(withArticle(word))} <span class="muted small">${word.rank ? `#${word.rank}` : "añadida"}</span> ${canSpeak ? `<button class="linkbtn" id="cardSpeak" aria-label="Escuchar">🔊</button>` : ""}</h3>
             <button class="linkbtn" id="closeModal">Cerrar</button>
           </div>
           <div class="def">
@@ -1123,6 +1133,32 @@
     if (/^h/i.test(w.lemma)) return `${w.lemma} (${m ? "m." : "f."})`;
     return VOWEL.test(w.lemma) ? `l’${w.lemma} (${m ? "m." : "f."})` : `${m ? "le" : "la"} ${w.lemma}`;
   }
+  // Voz: síntesis integrada del navegador (speechSynthesis). La voz la pone el dispositivo; no hay API ni coste.
+  const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+  const speechText = (w) => withArticle(w).replace(/\s*\([mfn]\.\)$/, "").replace("’", "'");
+  function voiceAvailable() {
+    if (!canSpeak) return false;
+    const voices = speechSynthesis.getVoices(), prefix = (state.language?.locale || "").slice(0, 2).toLowerCase();
+    return !voices.length || voices.some((v) => v.lang.toLowerCase().replace("_", "-").startsWith(prefix)); // lista vacía: algunos navegadores la rellenan tarde
+  }
+  function speak(text) {
+    if (!canSpeak || !text) return;
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text), locale = state.language?.locale || "fr-FR";
+    utterance.lang = locale;
+    const voice = speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().replace("_", "-") === locale.toLowerCase())
+      || speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().replace("_", "-").startsWith(locale.slice(0, 2).toLowerCase()));
+    if (voice) utterance.voice = voice;
+    utterance.rate = 0.9;
+    speechSynthesis.speak(utterance);
+  }
+  const autoSpeak = () => canSpeak && $("autoSpeak").checked;
+  if (canSpeak) { speechSynthesis.onvoiceschanged = () => { $("speakBtn").classList.toggle("hidden", !voiceAvailable() || !state.current); }; }
+  $("autoSpeak").checked = localStorage.getItem("vocab.autoSpeak") === "1";
+  $("autoSpeak").addEventListener("change", () => localStorage.setItem("vocab.autoSpeak", $("autoSpeak").checked ? "1" : "0"));
+  $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
+  document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
+
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
   const sample = (list, n) => [...list].sort(() => Math.random() - 0.5).slice(0, n);
@@ -1148,6 +1184,7 @@
     $("studycount").textContent = `Vistas: ${state.seen.size} · en cola: ${state.queue.length + 1}`;
     $("cardmeta").textContent = `#${word.rank || "añadida"} · ${word.level || "sin nivel"} · ${word.status === "new" ? "Nueva" : "Repaso"}`;
     $("studyControls").classList.add("hidden");
+    $("speakBtn").classList.toggle("hidden", !voiceAvailable());
     renderExercise(word);
   }
 
@@ -1162,6 +1199,7 @@
     let roll = Math.random() * Object.values(weights).reduce((x, y) => x + y, 0);
     const mode = roll > 0 ? enabled.find((m) => (roll -= weights[m]) < 0) : enabled[Math.floor(Math.random() * enabled.length)];
     const prompt = $("promptArea");
+    if (autoSpeak() && mode !== "reverse") speak(speechText(word));
     const choiceButtons = (items, label, isCorrect) => {
       prompt.innerHTML = `<p class="muted small">${label}</p><div class="choices">${items.map((t, i) => `<button class="choice" data-i="${i}">${i + 1}. ${escapeHTML(t)}</button>`).join("")}</div>`;
       prompt.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => submitAnswer(isCorrect(Number(b.dataset.i)))));
@@ -1216,6 +1254,7 @@
       updateStatistics();
     }
     $("promptArea").querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
+    if (autoSpeak() && /^¿Cómo se dice/.test($("promptArea").querySelector(".muted")?.textContent || "")) speak(speechText(word));
     if (correct) { // acierto: salta sola a la siguiente
       $("feedback").innerHTML = `<strong class="correct">Correcto</strong>`;
       setTimeout(() => { if (state.current === word) showNextCard(); }, 450);

@@ -58,9 +58,16 @@
     "aucune chaque plusieurs tout toute tous toutes"
   ).split(/\s+/));
 
+  // Francés: lista propia. Resto de idiomas: palabras cuya categoría (pos) en el TSV es gramatical.
+  const FUNCTION_POS = new Set(["det", "prep", "conj", "pron", "part"]);
+  let functionSet = null;
   function isFunctionWord(lemma) {
-    // La lista de palabras funcionales y sus filtros son específicos del francés.
-    return state.language?.id === "fr" && FUNCTION_WORDS.has(normalize(lemma));
+    const key = normalize(lemma);
+    if (state.language?.id === "fr") return FUNCTION_WORDS.has(key);
+    if (!functionSet || functionSet.words !== state.words || functionSet.size !== state.words.length) {
+      functionSet = { words: state.words, size: state.words.length, set: new Set(state.words.filter((w) => FUNCTION_POS.has(w.pos)).map((w) => normalize(w.lemma))) };
+    }
+    return functionSet.set.has(key);
   }
 
   // Clasificación de respaldo para palabras ausentes de FLELex.
@@ -185,6 +192,17 @@
     };
   }
 
+  // Reduce cualquier lista de palabras (copia antigua con traducciones incluidas, o ya compacta) a lo que hay que guardar.
+  function compactRecords(words) {
+    const manual = (w) => w.added || String(w.id || "").startsWith("user_");
+    return words.filter((w) => w && w.lemma && (manual(w) || (w.status && w.status !== "new") || w.reps || w.seen || w.due))
+      .map((w) => manual(w) ? w : {
+        id: w.id, lemma: w.lemma, status: w.status || "new", due: Number(w.due) || 0, interval: Number(w.interval) || 0,
+        reps: Number(w.reps || w.seen) || 0, lapses: Number(w.lapses) || 0, streak: Number(w.streak) || 0
+      });
+  }
+  const wordsOf = (parsed) => (Array.isArray(parsed) ? parsed : Array.isArray(parsed?.words) ? parsed.words : null);
+
   function save({ markDirty = true } = {}) {
     if (!state.language) return;
 
@@ -254,12 +272,12 @@
       if (!/^[a-z0-9_-]{2,12}$/.test(languageId)) continue;
 
       try {
-        const words = JSON.parse(localStorage.getItem(key));
-        if (!Array.isArray(words)) continue;
+        const words = wordsOf(JSON.parse(localStorage.getItem(key)));
+        if (!words) continue;
         const configured = state.languages.find((item) => item.id === languageId);
         languages[languageId] = {
           languageName: configured?.name || languageId.toUpperCase(),
-          words
+          words: compactRecords(words)
         };
       } catch (error) {
         console.warn(`No se pudo incluir el progreso de ${languageId} en la copia:`, error);
@@ -270,7 +288,7 @@
     if (state.language && !languages[state.language.id]) {
       languages[state.language.id] = {
         languageName: state.language.name,
-        words: state.words
+        words: serializeWords(state.words).words
       };
     }
 
@@ -316,16 +334,14 @@
           if (!/^[a-z0-9_-]{2,12}$/.test(languageId)) continue;
           const words = Array.isArray(payload) ? payload : payload?.words;
           if (!Array.isArray(words)) continue;
-          localStorage.setItem(getStorageKey(languageId), JSON.stringify(words));
+          localStorage.setItem(getStorageKey(languageId), JSON.stringify({ v: 2, words: compactRecords(words) }));
           restored.push(languageId);
         }
 
         if (!restored.length) throw new Error("La copia no contiene datos de idiomas válidos.");
         state.dirtyLanguages.clear();
         if (state.language && restored.includes(state.language.id)) {
-          const raw = localStorage.getItem(getStorageKey());
-          state.words = raw ? JSON.parse(raw).map(normalizeWordRecord) : [];
-          renderAll();
+          await loadLanguage(state.language.id, { discardCurrent: true }); // vuelve a leer el TSV y mezcla el progreso restaurado
         }
         updateExportButton();
         alert(`Copia restaurada. Idiomas recuperados: ${restored.join(", ")}.`);
@@ -373,7 +389,7 @@
       es: word.es || "",
       en: word.en || "",
       definition_fr: word.definition_fr || "",
-      status: word.status || (isFunctionWord(lemma) ? "ignored" : "new"),
+      status: word.status || ((isFunctionWord(lemma) || (state.language?.id !== "fr" && FUNCTION_POS.has(word.pos))) ? "ignored" : "new"),
       due: Number(word.due) || 0,
       interval: Number(word.interval) || 0,
       reps: Number(word.reps || word.seen) || 0,
@@ -510,16 +526,17 @@
     };
   }
 
-  async function loadLanguage(languageId) {
+  async function loadLanguage(languageId, { discardCurrent = false } = {}) {
     const language = state.languages.find((item) => item.id === languageId);
     if (!language) return;
 
     // Guarda el idioma anterior antes de cambiar de conjunto de palabras.
-    if (state.language) save({ markDirty: false });
+    if (state.language && !discardCurrent) save({ markDirty: false });
 
     const requestToken = ++state.loadToken;
     state.language = language;
     state.words = [];
+    formsMap = new Map();
     state.page = 0;
     state.queue = [];
     state.current = null;
@@ -564,7 +581,12 @@
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
-        return;
+        try {
+          localStorage.setItem("vocab.lang", language.id);
+          if ((localStorage.getItem(getStorageKey()) || "").length > 400000) save({ markDirty: false }); // reescribe estados antiguos (varios MB) en formato compacto
+        } catch (e) { /* sin espacio: no se puede compactar ahora */ }
+        loadForms(language);
+        return true;
       } catch (error) {
         failures.push(`${file}: ${error.message}`);
       }
@@ -610,8 +632,9 @@
       : [];
 
     state.languages = languages.length ? languages : fallbackManifest.languages;
-    const defaultId = state.languages.some((item) => item.id === manifest.defaultLanguage)
-      ? manifest.defaultLanguage
+    const remembered = localStorage.getItem("vocab.lang");
+    const defaultId = state.languages.some((item) => item.id === remembered) ? remembered
+      : state.languages.some((item) => item.id === manifest.defaultLanguage) ? manifest.defaultLanguage
       : state.languages[0].id;
 
     $("languageSelect").innerHTML = state.languages.map((language) =>
@@ -622,8 +645,15 @@
     await loadLanguage(defaultId);
   }
 
-  $("languageSelect").addEventListener("change", (event) => {
-    loadLanguage(event.target.value);
+  $("languageSelect").addEventListener("change", async (event) => {
+    const previous = state.language?.id, target = event.target.value;
+    if (previous === target) return;
+    const ok = await loadLanguage(target);
+    if (!ok && previous) {
+      const name = state.languages.find((item) => item.id === target)?.name || target;
+      await loadLanguage(previous, { discardCurrent: true });
+      $("languageSubtitle").textContent = `Todavía no hay datos de ${name}. Genéralos con tools/build_language.py (README: «Añadir un idioma»).`;
+    }
   });
 
   // ------------------------------------------------------------------------
@@ -849,6 +879,20 @@
   }
 
   // Índice lema normalizado -> palabra. Se reconstruye solo si cambia la lista (antes cada búsqueda recorría las 19.000 palabras).
+  // forma flexionada -> lema (data/<idioma>-forms.tsv), cargada en segundo plano para que «Leer» reconozca plurales, conjugaciones, etc.
+  let formsMap = new Map();
+  async function loadForms(language) {
+    try {
+      const response = await fetch(new URL(`data/${language.id}-forms.tsv`, document.baseURI).href);
+      if (!response.ok) return;
+      const map = new Map();
+      for (const line of (await response.text()).split("\n")) {
+        const tab = line.indexOf("\t");
+        if (tab > 0) map.set(line.slice(0, tab), line.slice(tab + 1).trim());
+      }
+      if (state.language === language) formsMap = map;
+    } catch (e) { /* sin formas: solo se reconocen lemas */ }
+  }
   let lemmaIndex = null;
   function findWordByLemma(lemma) {
     if (!lemmaIndex || lemmaIndex.words !== state.words || lemmaIndex.size !== state.words.length) {
@@ -920,6 +964,11 @@
     const key = normalize(token);
     const exact = findWordByLemma(key);
     if (exact) return exact;
+    const viaForm = formsMap.get(key);
+    if (viaForm) {
+      const lemmaWord = findWordByLemma(viaForm);
+      if (lemmaWord) return lemmaWord;
+    }
 
     // En francés, el apóstrofo une pronombres/artículos con la palabra
     // siguiente: j'habite, l'accès, d'accord. Buscamos también esa segunda
@@ -1058,6 +1107,14 @@
 
   const VOWEL = /^[aeiouyàâäéèêëîïôöùûüœ]/i;
   function withArticle(w) { // sustantivos: artículo (o género si hay h- o elisión dudosa)
+    const lang = state.language?.id, vowelStart = /^[aeiouàèéìíîòóùú]/i.test(w.lemma);
+    if (lang === "de") return { nm: "der", nf: "die", nn: "das" }[w.pos] ? `${{ nm: "der", nf: "die", nn: "das" }[w.pos]} ${w.lemma}` : w.lemma;
+    if (lang === "sv") return { nc: "en", nn: "ett" }[w.pos] ? `${{ nc: "en", nn: "ett" }[w.pos]} ${w.lemma}` : w.lemma;
+    if (lang === "it") {
+      if (w.pos === "nf") return vowelStart ? `l’${w.lemma}` : `la ${w.lemma}`;
+      if (w.pos === "nm") return vowelStart ? `l’${w.lemma}` : /^(s[^aeiou]|z|gn|ps|x|y)/i.test(w.lemma) ? `lo ${w.lemma}` : `il ${w.lemma}`;
+      return w.lemma;
+    }
     if (w.pos !== "nm" && w.pos !== "nf") return w.lemma;
     const m = w.pos === "nm";
     if (/^h/i.test(w.lemma)) return `${w.lemma} (${m ? "m." : "f."})`;
@@ -1289,8 +1346,20 @@
     if (window.PLACEMENT_PASSAGES_BY_LANGUAGE?.[languageId]) {
       return window.PLACEMENT_PASSAGES_BY_LANGUAGE[languageId];
     }
-    return languageId === "fr" ? (window.PLACEMENT_PASSAGES?.fr || {}) : {};
+    if (languageId === "fr") return window.PLACEMENT_PASSAGES?.fr || {};
+    // Sin lecturas redactadas para este idioma: una lista de 40 palabras por nivel, repartidas por todo el nivel.
+    if (placementLists?.words !== state.words || placementLists.size !== state.words.length) {
+      const lists = {};
+      for (const level of PLACEMENT_LEVELS) {
+        const candidates = state.words.filter((w) => levelOf(w) === level && w.status !== "ignored" && !isFunctionWord(w.lemma) && (w.es || w.en));
+        const step = Math.max(1, Math.floor(candidates.length / 40));
+        lists[level] = { title: `Lista de palabras ${level}`, text: candidates.filter((_, i) => i % step === 0).slice(0, 40).map((w) => w.lemma).join(" · ") };
+      }
+      placementLists = { words: state.words, size: state.words.length, lists };
+    }
+    return placementLists.lists;
   }
+  let placementLists = null;
 
   function getPlacementTokens(text) {
     return String(text || "").split(/([\p{L}\p{M}]+(?:[’'][\p{L}\p{M}]+)?)/u);
@@ -1602,7 +1671,10 @@
       (i === 0 ? (w.due || 0) < t + DAY : (w.due || 0) >= t + i * DAY && (w.due || 0) < t + (i + 1) * DAY)).length);
     const futMax = Math.max(1, ...future);
     const bar = (value, maxValue, cls = "") => `<span class="vbar ${cls}" style="height:${Math.round((value / maxValue) * 100)}%" title="${value}"></span>`;
-    $("dashBody").innerHTML = `
+    const hasProgress = (id) => { try { return (wordsOf(JSON.parse(localStorage.getItem(getStorageKey(id)))) || []).some((w) => w.reps || (w.status && w.status !== "new" && w.status !== "ignored")); } catch (e) { return false; } };
+    const studied = state.languages.filter((l) => l.id === state.language.id || hasProgress(l.id));
+    const langTabs = studied.length > 1 ? `<div class="seg langtabs">${studied.map((l) => `<button class="btn ${l.id === state.language.id ? "primary" : ""}" data-dlang="${l.id}">${escapeHTML(l.name)}</button>`).join("")}</div>` : "";
+    $("dashBody").innerHTML = `${langTabs}
       <div class="dash-next"><div><strong>Por dónde seguir</strong><p>${work.total ? `Estás trabajando <b>${work.level}</b>: ya conoces o dominas el ${Math.round(solid(work) * 100)} % de sus palabras.` : "Haz el test de nivel o empieza a estudiar para ver recomendaciones."}
         Tienes <b>${nf(due)}</b> repasos pendientes y <b>${nf(fresh)}</b> palabras nuevas de ${work.level}.</p></div><button class="btn primary" id="dashStudy">Estudiar ahora</button></div>
       <div class="stats">
@@ -1625,6 +1697,10 @@
       <div class="dash-two"><div><h3>Repasos de los próximos 7 días</h3><div class="vchart">${future.map((v) => bar(v, futMax, "fut")).join("")}</div><div class="vlabels">${future.map((v, i) => `<span>${i === 0 ? "hoy" : "+" + i}<br>${v}</span>`).join("")}</div></div>
         <div><h3>Actividad (últimos 14 días)</h3><div class="vchart">${days.map((d) => bar((log[d] || [0])[0], dayMax)).join("")}</div><div class="vlabels">${days.map((d) => `<span>${d.slice(8)}</span>`).join("")}</div></div></div>`;
     drawHeatmap();
+    $("dashBody").querySelectorAll("[data-dlang]").forEach((b) => b.addEventListener("click", async () => {
+      if (b.dataset.dlang !== state.language.id) await loadLanguage(b.dataset.dlang);
+      renderDashboard();
+    }));
     $("dashBody").querySelectorAll("[data-wview]").forEach((b) => b.addEventListener("click", () => { wordView = b.dataset.wview; renderDashboard(); }));
     $("dashStudy").addEventListener("click", () => document.querySelector('[data-tab="study"]').click());
     $("dashBody").querySelectorAll("[data-dview]").forEach((b) => b.addEventListener("click", () => { dashView = b.dataset.dview; renderDashboard(); }));

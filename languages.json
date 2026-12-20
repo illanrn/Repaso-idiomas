@@ -1,0 +1,41 @@
+{
+  "defaultLanguage": "fr",
+  "languages": [
+    {
+      "id": "fr",
+      "name": "Français",
+      "locale": "fr-FR",
+      "file": "data/fr.tsv",
+      "files": [
+        "data/fr.tsv"
+      ]
+    },
+    {
+      "id": "de",
+      "name": "Deutsch",
+      "locale": "de-DE",
+      "file": "data/de.tsv",
+      "files": [
+        "data/de.tsv"
+      ]
+    },
+    {
+      "id": "sv",
+      "name": "Svenska",
+      "locale": "sv-SE",
+      "file": "data/sv.tsv",
+      "files": [
+        "data/sv.tsv"
+      ]
+    },
+    {
+      "id": "it",
+      "name": "Italiano",
+      "locale": "it-IT",
+      "file": "data/it.tsv",
+      "files": [
+        "data/it.tsv"
+      ]
+    }
+  ]
+}

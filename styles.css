@@ -282,3 +282,4 @@ td, th { word-break: break-word; }
 .s-ignored { background: #94a3b8; }
 .mini { width: 90px; height: 8px; border-radius: 4px; background: #e2e8f0; overflow: hidden; } .mini span { display: block; height: 100%; background: #15803d; }
 .summaryrow .grow { flex: 1; } .summaryrow select { width: auto; padding: 3px 6px; }
+.langtabs { margin: 0 0 12px; flex-wrap: wrap; }

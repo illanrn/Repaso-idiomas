@@ -533,6 +533,7 @@
       id,
       name,
       file: files[0],
+      flag: String(item.flag || "").trim(),
       files: [...new Set(files)],
       locale: String(item.locale || id)
     };
@@ -557,7 +558,8 @@
     state.placement = null;
 
     $("languageSelect").value = language.id;
-    $("languageLogo").textContent = language.id.toUpperCase();
+    $("languageLogo").textContent = language.flag || language.id.toUpperCase();
+    document.documentElement.dataset.lang = language.id;
     $("languageSubtitle").textContent = `${language.name} · vocabulario y repetición espaciada`;
     $("tablearea").innerHTML = `<div class="empty">Cargando ${escapeHTML(language.name)}…</div>`;
     $("modalroot").innerHTML = "";
@@ -650,7 +652,7 @@
       : state.languages[0].id;
 
     $("languageSelect").innerHTML = state.languages.map((language) =>
-      `<option value="${escapeHTML(language.id)}">${escapeHTML(language.name)}</option>`
+      `<option value="${escapeHTML(language.id)}">${language.flag ? escapeHTML(language.flag) + " " : ""}${escapeHTML(language.name)}</option>`
     ).join("");
     $("languageSelect").disabled = false;
 
@@ -701,8 +703,8 @@
   function cell(key, word) {
     const v = word[key];
     if (key === "lemma") return `<td class="word" data-k="lemma">${escapeHTML(v)}</td>`;
-    if (key === "level") return `<td><span class="tag">${escapeHTML(v || "—")}</span></td>`;
-    return `<td class="${key === "rank" ? "rank" : ""}">${escapeHTML(v || "—")}</td>`;
+    if (key === "level") return `<td data-k="level"><span class="tag">${escapeHTML(v || "—")}</span></td>`;
+    return `<td class="${key === "rank" ? "rank" : ""}" data-k="${key}">${escapeHTML(v || "—")}</td>`;
   }
   // Desplegable con casillas: permite elegir varias opciones a la vez.
   function buildMulti(id, label, options, set, onChange) {
@@ -769,7 +771,7 @@
         <table>
           <thead>
             <tr>
-              ${COLS.filter(([k]) => ui.cols.has(k)).map(([k, t]) => `<th>${t}</th>`).join("")}<th>Estado</th><th></th>
+              ${COLS.filter(([k]) => ui.cols.has(k)).map(([k, t]) => `<th data-k="${k}">${t}</th>`).join("")}<th>Estado</th><th></th>
             </tr>
           </thead>
           <tbody>

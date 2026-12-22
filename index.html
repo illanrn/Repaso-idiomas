@@ -95,7 +95,8 @@
         <label class="tag"><input type="checkbox" id="hideFunction" checked> Ocultar palabras funcionales</label>
       </div>
 
-      <div id="tablearea"><div class="empty">Cargando vocabulario publicado…</div></div>
+      <p class="scrollhint">Desliza la tabla hacia la izquierda para ver «Estado» y «Ficha» →</p>
+        <div id="tablearea"><div class="empty">Cargando vocabulario publicado…</div></div>
       <div class="pagination hidden" id="pagination">
         <span id="pageinfo"></span>
         <div><button class="btn" id="prev">Anterior</button> <button class="btn" id="next">Siguiente</button></div>
@@ -109,12 +110,13 @@
           <p>Las tarjetas aparecen directamente. El intervalo depende de tus aciertos y errores.</p>
         </div>
         <div class="multi" id="modesMulti"></div>
-        <select class="field" id="poolCap" title="Máximo de palabras en aprendizaje a la vez: al llegar, no entran palabras nuevas"><option value="15">Máx. 15</option><option value="30">Máx. 30</option><option value="50">Máx. 50</option><option value="100">Máx. 100</option></select>
+        <select class="field" id="poolCap" title="Máximo de palabras en aprendizaje a la vez: al llegar, no entran palabras nuevas"><option value="15">Máx. 15 aprendiendo a la vez</option><option value="30">Máx. 30 aprendiendo a la vez</option><option value="50">Máx. 50 aprendiendo a la vez</option><option value="100">Máx. 100 aprendiendo a la vez</option></select>
         <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
         <button class="btn" id="finishStudy">Finalizar y ver resumen</button>
       </div>
 
-      <div class="studybox">
+      <p class="muted small hint" id="poolHint">«Máx. N aprendiendo a la vez»: cuando tienes N palabras en «Aprendiendo» no entran palabras nuevas hasta que otras pasen a «Conocida».</p>
+        <div class="studybox">
         <div class="muted small" id="studycount">Preparando sesión…</div>
         <div class="studyword" id="cardword">Importa la lista</div>
         <button class="btn speak hidden" id="speakBtn" aria-label="Escuchar la palabra">🔊 Escuchar</button>

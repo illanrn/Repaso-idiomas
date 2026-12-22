@@ -586,6 +586,12 @@
         if (!imported.length) {
           throw new Error("El archivo se ha encontrado, pero no contiene filas reconocibles. La cabecera debe incluir lemma, word, mot o term.");
         }
+        if (language.expressions) {
+          try {
+            const extra = await fetch(new URL(language.expressions, document.baseURI).href, { cache: "no-cache" });
+            if (extra.ok) imported.push(...parseDelimitedFile(await extra.text()).map((w) => ({ ...w, id: `x_${normalize(w.lemma)}`, rank: null })));
+          } catch (e) { console.warn("No se pudieron cargar las expresiones:", e); }
+        }
         if (requestToken !== state.loadToken) return;
 
         language.loadedFile = file;
@@ -695,14 +701,15 @@
 
   const COLS = [["rank", "#"], ["lemma", "Palabra"], ["pronunciation", "Pronunciación"], ["pos", "Categoría"], ["level", "Nivel"], ["es", "Español"], ["en", "Inglés"]];
   const STATUSES = [["new", "No conocida"], ["learning", "Aprendiendo"], ["known", "Conocida"], ["mastered", "Dominada"], ["ignored", "Omitida"]];
+  const TYPES = [["word", "Palabras"], ["expr", "Expresiones"]];
   const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => [l, l]);
   const savedModes = (() => { try { return JSON.parse(localStorage.getItem("vocab.modes")); } catch (e) { return null; } })();
   const MODES = [["choice", "Elegir traducción"], ["reverse", "Elegir la palabra"], ["typing", "Escribir"], ["tf", "Verdadero / falso"]];
-  const ui = { modes: new Set(Array.isArray(savedModes) ? savedModes : ["choice", "reverse", "typing"]), status: new Set(STATUSES.map((s) => s[0])), level: new Set(LEVELS.map((l) => l[0])), cols: new Set(window.innerWidth < 700 ? ["lemma", "level", "es"] : ["rank", "lemma", "pos", "level", "es", "en"]) };
+  const ui = { type: new Set(["word", "expr"]), modes: new Set(Array.isArray(savedModes) ? savedModes : ["choice", "reverse", "typing"]), status: new Set(STATUSES.map((s) => s[0])), level: new Set(LEVELS.map((l) => l[0])), cols: new Set(window.innerWidth < 700 ? ["lemma", "level", "es"] : ["rank", "lemma", "pos", "level", "es", "en"]) };
   try { const saved = JSON.parse(localStorage.getItem("vocab.cols")); if (Array.isArray(saved)) ui.cols = new Set(saved); } catch (e) { /* sin preferencia guardada */ }
   function cell(key, word) {
     const v = word[key];
-    if (key === "lemma") return `<td class="word" data-k="lemma">${escapeHTML(v)}</td>`;
+    if (key === "lemma") return `<td class="word" data-k="lemma">${escapeHTML(v)}${word.pos === "expr" ? ' <span class="tag">Expresión</span>' : ""}</td>`;
     if (key === "level") return `<td data-k="level"><span class="tag">${escapeHTML(v || "—")}</span></td>`;
     return `<td class="${key === "rank" ? "rank" : ""}" data-k="${key}">${escapeHTML(v || "—")}</td>`;
   }
@@ -732,6 +739,7 @@
   }
   document.addEventListener("click", (event) => document.querySelectorAll(".multi details[open]").forEach((d) => { if (!d.parentNode.contains(event.target)) d.open = false; }));
   buildMulti("statusMulti", "Estado", STATUSES, ui.status, () => { state.page = 0; renderTable(); });
+  buildMulti("typeMulti", "Tipo", TYPES, ui.type, () => { state.page = 0; renderTable(); });
   buildMulti("levelMulti", "Nivel", LEVELS, ui.level, () => { state.page = 0; renderTable(); });
   $("pageSize").value = String(pageSize);
   $("pageSize").addEventListener("change", () => { pageSize = Number($("pageSize").value); localStorage.setItem("vocab.pageSize", pageSize); state.page = 0; renderTable(); });
@@ -739,6 +747,20 @@
   let poolCap = Number(localStorage.getItem("vocab.poolCap")) || 30;
   $("poolCap").value = String(poolCap);
   $("poolCap").addEventListener("change", () => { poolCap = Number($("poolCap").value); localStorage.setItem("vocab.poolCap", poolCap); });
+  const applyStudyMode = () => {
+    const isClass = $("studyMode").value === "class";
+    $("poolCap").classList.toggle("hidden", !isClass);
+    $("poolHint").textContent = isClass
+      ? "Clase: una tanda centrada en repasar lo que peor te sabes, con entre 2 y 6 nuevas (1 si llegas al máximo)."
+      : "Descubrir: sin fin ni límite de nuevas, mezcladas con repasos.";
+  };
+  $("studyMode").value = localStorage.getItem("vocab.studyMode") || "class";
+  applyStudyMode();
+  $("studyMode").addEventListener("change", () => {
+    localStorage.setItem("vocab.studyMode", $("studyMode").value);
+    applyStudyMode();
+    if (state.seen) startStudySession();
+  });
   buildMulti("colsMulti", "Columnas", COLS, ui.cols, () => { localStorage.setItem("vocab.cols", JSON.stringify([...ui.cols])); renderTable(); });
 
   function renderTable() {
@@ -753,7 +775,7 @@
       const matchesStatus = statusFilter.has(word.status);
       const matchesLevel = levelFilter.has(word.level);
       const visibleFunctionWord = !hideFunctionWords || !isFunctionWord(word.lemma);
-      return matchesQuery && matchesStatus && matchesLevel && visibleFunctionWord;
+      return ui.type.has(word.pos === "expr" ? "expr" : "word") && matchesQuery && matchesStatus && matchesLevel && visibleFunctionWord;
     });
 
     filtered.sort((a, b) => {
@@ -1060,63 +1082,15 @@
   }
 
   function selectStudyQueue() {
-    const currentTime = now();
-    const candidates = state.words.filter((word) => {
-      if (word.status === "ignored" || word.status === "mastered" || isFunctionWord(word.lemma)) return false;
-      // Sin traducción o definición no hay ejercicio que se pueda corregir.
-      if (!word.es && !word.en && !word.definition_fr) return false;
-      if (word.status === "new") return true;
-      return word.due && word.due <= currentTime;
-    });
-
-    const overdue = candidates.filter((word) => word.status !== "new");
-    const newWords = candidates
-      .filter((word) => word.status === "new")
-      .sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity))
-      .slice(0, 8);
-
-    // Muestreo ponderado sin reemplazo. La probabilidad aumenta con el
-    // retraso del repaso, los fallos previos y la frecuencia de la palabra.
-    function weightedSample(pool, limit) {
-      const remaining = [...pool];
-      const selected = [];
-
-      while (remaining.length && selected.length < limit) {
-        const weights = remaining.map((word) => {
-          const overdueDays = word.due && word.due < currentTime
-            ? Math.min(30, (currentTime - word.due) / DAY)
-            : 0;
-          const frequencyWeight = 1 + 3 / (1 + (word.rank || 10000) / 1200);
-          const lapseWeight = 1 + Math.min(4, (word.lapses || 0) * 0.5);
-          const statusWeight = word.status === "new" ? 0.65 : 1.5;
-          return (1 + overdueDays) * frequencyWeight * lapseWeight * statusWeight;
-        });
-        const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-        let draw = Math.random() * totalWeight;
-        let selectedIndex = 0;
-        for (let index = 0; index < weights.length; index++) {
-          draw -= weights[index];
-          if (draw <= 0) { selectedIndex = index; break; }
-        }
-        selected.push(remaining.splice(selectedIndex, 1)[0]);
-      }
-      return selected;
-    }
-
-    const learningNow = state.words.filter((word) => word.status === "learning").length;
-    const newAllowed = Math.max(0, Math.min(8, poolCap - learningNow));
-    return [
-      ...weightedSample(overdue.filter((word) => word.status === "learning"), 22),
-      ...weightedSample(overdue.filter((word) => word.status !== "learning"), 22),
-      ...weightedSample(newWords, newAllowed)
-    ];
+    const words = state.words.filter((w) => w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
+    return window.SRS.buildQueue(words, { mode: $("studyMode").value, now: now(), seen: new Set(state.seen?.keys()), poolCap });
   }
 
   function startStudySession() {
     state.queue = selectStudyQueue();
     state.current = null;
     state.seen = new Map(); // id -> { word, ok } (primer intento de cada palabra)
-    state.retried = new Set();
+    state.need = new Map(); // id -> aciertos que faltan en esta sesión
     showNextCard();
   }
 
@@ -1175,7 +1149,7 @@
   }
 
   function showNextCard() {
-    if (!state.queue.length) state.queue = selectStudyQueue(); // sin fin: se rellena hasta que pulses Finalizar o no queden palabras
+    if (!state.queue.length && $("studyMode").value === "discover") state.queue = selectStudyQueue(); // sin fin: se rellena hasta que pulses Finalizar o no queden palabras
     const word = state.queue.shift() || null;
     state.current = word;
     state.answered = false;
@@ -1186,7 +1160,7 @@
     $("skipCard").classList.add("hidden");
     if (!word) return renderSessionSummary();
     $("studycount").textContent = `Vistas: ${state.seen.size} · en cola: ${state.queue.length + 1}`;
-    $("cardmeta").textContent = `#${word.rank || "añadida"} · ${word.level || "sin nivel"} · ${word.status === "new" ? "Nueva" : "Repaso"}`;
+    $("cardmeta").textContent = `${word.pos === "expr" ? "Expresión" : "#" + (word.rank || "añadida")} · ${word.level || "sin nivel"} · ${word.status === "new" ? "Nueva" : "Repaso"}`;
     $("studyControls").classList.add("hidden");
     $("speakBtn").classList.toggle("hidden", !voiceAvailable());
     renderExercise(word);
@@ -1199,6 +1173,7 @@
     // Palabras recién empezadas: pruebas fáciles; palabras ya conocidas: reconocer la palabra y escribirla.
     const stage = word.status === "known" ? 2 : word.status === "learning" && (word.interval || 0) >= 3 ? 1 : 0;
     const base = [{ choice: 5, tf: 3, reverse: 1, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 1 }, { choice: 1, tf: 1, reverse: 3, typing: 4 }][stage];
+    if (word.pos === "expr") base.typing = 0; // demasiadas traducciones válidas para corregirlas
     const weights = Object.fromEntries(enabled.map((m) => [m, base[m]]));
     let roll = Math.random() * Object.values(weights).reduce((x, y) => x + y, 0);
     const mode = roll > 0 ? enabled.find((m) => (roll -= weights[m]) < 0) : enabled[Math.floor(Math.random() * enabled.length)];
@@ -1249,14 +1224,24 @@
     if (!state.current || state.answered) return;
     state.answered = true;
     const word = state.current;
-    const retry = state.retried.has(word.id);
-    if (!retry) {
-      updateSchedule(word, correct);
+    const first = !state.seen.has(word.id);
+    let need = state.need.get(word.id) || 0;
+    if (first) {
+      const wasNew = word.status === "new";
+      // La práctica adelantada (antes de que venza) no alarga el intervalo.
+      const early = !wasNew && word.due > now();
+      if (!early || !correct) updateSchedule(word, correct);
+      need = !correct ? ($("studyMode").value === "class" ? 2 : 1) : wasNew && $("studyMode").value === "class" ? 1 : 0;
       logReview(correct);
       state.seen.set(word.id, { word, ok: correct });
       save();
       updateStatistics();
+    } else {
+      need = correct ? need - 1 : 2;
     }
+    state.need.set(word.id, need);
+    // Lo que aún no te sabes vuelve en la misma sesión; antes si has fallado.
+    if (need > 0) state.queue.splice(Math.min(correct ? 6 : 3, state.queue.length), 0, word);
     $("promptArea").querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
     if (autoSpeak() && /^¿Cómo se dice/.test($("promptArea").querySelector(".muted")?.textContent || "")) speak(speechText(word));
     if (correct) { // acierto: salta sola a la siguiente
@@ -1264,7 +1249,6 @@
       setTimeout(() => { if (state.current === word) showNextCard(); }, 450);
       return;
     }
-    if (!retry) { state.retried.add(word.id); state.queue.splice(Math.min(3, state.queue.length), 0, word); }
     $("feedback").innerHTML = `<strong class="incorrect">Incorrecto</strong><br><b>${escapeHTML(withArticle(word))}</b> · ${escapeHTML(word.es || "")} · ${escapeHTML(word.en || "")}`;
     $("afterAnswer").classList.remove("hidden");
     $("continueStudy").focus();
@@ -1275,7 +1259,7 @@
     $("studycount").textContent = "Sesión terminada";
     $("cardword").textContent = seen.length ? `${seen.filter((s) => s.ok).length}/${seen.length} aciertos` : "No hay palabras pendientes";
     const learningNow = state.words.filter((word) => word.status === "learning").length;
-    $("cardmeta").textContent = seen.length ? "Elige el estado de cada palabra. «Aprendiendo» las seguirás repasando; «Dominada» u «Omitida» no vuelven a salir." : `No hay repasos pendientes. Tienes ${learningNow} palabras aprendiendo (máximo ${poolCap}): sube el máximo o vuelve mañana.`;
+    $("cardmeta").textContent = seen.length ? "Elige el estado de cada palabra. «Aprendiendo» las seguirás repasando; «Dominada» u «Omitida» no vuelven a salir." : `No queda nada por hacer ahora. Tienes ${learningNow} palabras aprendiendo (máximo ${poolCap}): vuelve más tarde.`;
     const STATE_OPTIONS = [["learning", "Aprendiendo"], ["known", "Conocida"], ["mastered", "Dominada"], ["ignored", "Omitida"], ["new", "No conocida"]];
     $("promptArea").innerHTML = seen.length ? `<div class="summary">${seen.map(({ word, ok }, i) => `<div class="summaryrow"><span class="${ok ? "correct" : "incorrect"}">${ok ? "✓" : "✗"}</span> <b>${escapeHTML(withArticle(word))}</b> <span class="muted grow">${escapeHTML(glossOf(word))}</span>
         <select class="field" data-s="${i}">${STATE_OPTIONS.map(([v, t]) => `<option value="${v}" ${word.status === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>`).join("")}</div>
@@ -1566,7 +1550,7 @@
     const counts = { Dominadas: 0, Conocidas: 0, "No conocidas": 0 };
     let unclassified = 0;
     state.words.forEach((word) => {
-      if (word.status === "ignored") return;
+      if (word.status === "ignored" || word.pos === "expr") return;
       const levelIndex = PLACEMENT_LEVELS.indexOf(String(word.level || "").toUpperCase().trim());
       if (levelIndex < 0) unclassified += 1;
       else counts[getPlacementClassification(levelIndex, placement.lastPassedIndex)] += 1;
@@ -1606,7 +1590,7 @@
     if (!placement || !placement.finished) return;
 
     const eligible = state.words.filter((word) => {
-      return word.status !== "ignored" &&
+      return word.status !== "ignored" && word.pos !== "expr" &&
         PLACEMENT_LEVELS.includes(String(word.level || "").toUpperCase().trim());
     });
 
@@ -1619,7 +1603,7 @@
     const counts = { mastered: 0, known: 0, new: 0 };
 
     state.words.forEach((word) => {
-      if (word.status === "ignored") return;
+      if (word.status === "ignored" || word.pos === "expr") return;
       const levelIndex = PLACEMENT_LEVELS.indexOf(String(word.level || "").toUpperCase().trim());
       if (levelIndex < 0) return;
 
@@ -1688,14 +1672,14 @@
       const box = canvas.getBoundingClientRect(), x = event.clientX - box.left, y = event.clientY - box.top;
       const w = words[Math.floor(y / cell) * cols + Math.floor(x / cell)];
       if (!w) return tip.classList.add("hidden");
-      tip.textContent = `#${w.rank} ${w.lemma} · ${w.level} · ${(DASH_STATES.find(([s]) => s === w.status) || ["", "Omitida"])[1]}`;
+      tip.textContent = `${w.rank ? "#" + w.rank : "expr."} ${w.lemma} · ${w.level} · ${(DASH_STATES.find(([s]) => s === w.status) || ["", "Omitida"])[1]}`;
       tip.style.left = `${x + 12}px`; tip.style.top = `${y + 12}px`; tip.classList.remove("hidden");
     };
     canvas.onmouseleave = () => tip.classList.add("hidden");
   }
   function renderDashboard() {
     const nf = (n) => Number(n).toLocaleString("es-ES");
-    const words = state.words.filter((w) => w.status !== "ignored" && PLACEMENT_LEVELS.includes(levelOf(w)));
+    const words = state.words.filter((w) => w.pos !== "expr" && w.status !== "ignored" && PLACEMENT_LEVELS.includes(levelOf(w)));
     const byLevel = PLACEMENT_LEVELS.map((level) => {
       const ws = words.filter((w) => levelOf(w) === level), counts = {};
       DASH_STATES.forEach(([s]) => { counts[s] = ws.filter((w) => w.status === s).length; });

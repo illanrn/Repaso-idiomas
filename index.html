@@ -6,8 +6,28 @@
   <meta name="theme-color" content="#f4f6f9">
   <title>Vocabulaire — vocabulario por idiomas</title>
   <link rel="stylesheet" href="styles.css">
-  <script src="tests.js?v=8" defer></script>
-  <script src="app.js?v=8" defer></script>
+  <script>
+    // Si el móvil muestra la web en modo escritorio (ventana de ~980 px en una pantalla estrecha), se escala el contenido
+    // y se activan los estilos móviles mediante la clase force-mobile.
+    (function () {
+      function adapt() {
+        var root = document.documentElement, sw = screen.width, iw = window.innerWidth, vv = window.visualViewport, z = 1;
+        if (vv && vv.scale && vv.scale < 0.75) z = 1 / vv.scale;
+        else if (navigator.maxTouchPoints > 0 && sw <= 700 && iw > sw * 1.4) z = iw / sw;
+        var forced = z > 1.3;
+        root.classList.toggle("force-mobile", forced);
+        root.style.zoom = forced ? String(Math.round(z * 100) / 100) : "";
+        root.style.setProperty("--z", forced ? String(z) : "1");
+        window.__viewMode = forced ? "escritorio adaptado x" + z.toFixed(2) : "normal";
+      }
+      adapt();
+      var lastWidth = screen.width;
+      window.addEventListener("orientationchange", function () { setTimeout(adapt, 300); });
+      window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
+    })();
+  </script>
+  <script src="tests.js?v=9" defer></script>
+  <script src="app.js?v=9" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -89,7 +109,7 @@
           <p>Las tarjetas aparecen directamente. El intervalo depende de tus aciertos y errores.</p>
         </div>
         <div class="multi" id="modesMulti"></div>
-        <select class="field" id="poolCap" title="Máximo de palabras en aprendizaje a la vez: al llegar, no entran palabras nuevas"><option value="15">Máx. 15 aprendiendo</option><option value="30">Máx. 30 aprendiendo</option><option value="50">Máx. 50 aprendiendo</option><option value="100">Máx. 100 aprendiendo</option></select>
+        <select class="field" id="poolCap" title="Máximo de palabras en aprendizaje a la vez: al llegar, no entran palabras nuevas"><option value="15">Máx. 15</option><option value="30">Máx. 30</option><option value="50">Máx. 50</option><option value="100">Máx. 100</option></select>
         <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
         <button class="btn" id="finishStudy">Finalizar y ver resumen</button>
       </div>
@@ -164,6 +184,7 @@
     </section>
   </main>
 
+  <p class="diag" id="diag"></p>
   <div id="modalroot"></div>
 </body>
 </html>

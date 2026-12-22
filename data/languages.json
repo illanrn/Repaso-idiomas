@@ -8,7 +8,8 @@
       "file": "data/fr.tsv",
       "files": [
         "data/fr.tsv"
-      ]
+      ],
+      "flag": "🇫🇷"
     },
     {
       "id": "de",
@@ -17,7 +18,8 @@
       "file": "data/de.tsv",
       "files": [
         "data/de.tsv"
-      ]
+      ],
+      "flag": "🇩🇪"
     },
     {
       "id": "sv",
@@ -26,7 +28,8 @@
       "file": "data/sv.tsv",
       "files": [
         "data/sv.tsv"
-      ]
+      ],
+      "flag": "🇸🇪"
     },
     {
       "id": "it",
@@ -35,7 +38,8 @@
       "file": "data/it.tsv",
       "files": [
         "data/it.tsv"
-      ]
+      ],
+      "flag": "🇮🇹"
     }
   ]
 }

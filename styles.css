@@ -479,3 +479,6 @@ html.force-mobile .scrollhint { display: block; }
 .exprbar { display: flex; flex: 1; border-radius: 6px; overflow: hidden; text-align: center; }
 .exprbar .s-mastered { background: #15803d; color: #fff; } .exprbar .s-known { background: #65a30d; }
 .exprbar .s-learning { background: #d97706; } .exprbar .s-new { background: #e2e8f0; }
+.extras-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+#drill { margin-top: 14px; text-align: center; }
+#drill input { max-width: 260px; }

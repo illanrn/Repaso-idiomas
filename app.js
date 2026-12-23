@@ -536,7 +536,8 @@
       flag: String(item.flag || "").trim(),
       files: [...new Set(files)],
       locale: String(item.locale || id),
-      expressions: String(item.expressions || "").trim()
+      expressions: String(item.expressions || "").trim(),
+      corrections: String(item.corrections || "").trim()
     };
   }
 
@@ -596,10 +597,27 @@
         }
         if (requestToken !== state.loadToken) return;
 
+        if (language.corrections) {
+          try {
+            const res = await fetch(new URL(language.corrections, document.baseURI).href, { cache: "no-cache" });
+            const rows = res.ok ? (await res.text()).split(/\r?\n/).slice(1) : [];
+            const fixes = new Map(rows.map((r) => r.split("\t")).map(([lemma, es, en]) => [normalize(lemma || ""), { es, en }]));
+            imported.forEach((w) => {
+              const fix = fixes.get(normalize(w.lemma));
+              if (fix?.es) w.es = fix.es.trim();
+              if (fix?.en) w.en = fix.en.trim();
+            });
+          } catch (e) { console.warn("No se pudieron cargar las correcciones:", e); }
+        }
+        if (requestToken !== state.loadToken) return;
+
+        const mine = JSON.parse(localStorage.getItem("vocab.fixes") || "{}");
+        imported.forEach((w) => Object.assign(w, mine[`${language.id}:${w.lemma}`]));
+
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v12`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v15`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1069,7 +1087,7 @@
   }
 
   function selectStudyQueue() {
-    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
+    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && (state.mode !== "theme" || state.theme.has(w.lemma)) && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
     return window.SRS.buildQueue(words, { mode: state.mode === "discover" ? "discover" : "class", now: now(), seen: new Set(state.seen?.keys()) });
   }
 
@@ -1095,7 +1113,7 @@
     const history = word.reps ? `Vista ${word.reps} ${word.reps === 1 ? "vez" : "veces"}, ${word.lapses || 0} ${word.lapses === 1 ? "fallo" : "fallos"}` : "Primera vez";
     $("cardmeta").innerHTML = `<div>${tag}${kind}<span class="badge">${escapeHTML(word.level || "sin nivel")}</span></div>
       <div class="mastery" role="img" aria-label="Aprendida al ${mastery(word)} %"><span style="width:${mastery(word)}%"></span></div>
-      <small>Aprendida al ${mastery(word)} %. ${history}.</small>`;
+      <small>Aprendida al ${mastery(word)} %. ${history}.</small>${window.Extras?.cardInfo(word) || ""}`;
   }
 
   function startStudySession(mode = state.mode || "class") {
@@ -1150,7 +1168,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v12 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v15 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1779,4 +1797,8 @@
   // ------------------------------------------------------------------------
   renderAll();
   initializeLanguages();
+  window.App = {
+    state, save, renderCardMeta,
+    startTheme: (lemmas) => { state.theme = new Set(lemmas); startStudySession("theme"); }
+  };
 })();

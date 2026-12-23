@@ -27,8 +27,8 @@
     })();
   </script>
   <script src="tests.js?v=9" defer></script>
-  <script src="srs.js?v=11" defer></script>
-  <script src="app.js?v=11" defer></script>
+  <script src="srs.js?v=12" defer></script>
+  <script src="app.js?v=12" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -106,19 +106,23 @@
     </section>
 
     <section id="study" class="panel hidden">
-      <div class="between">
-        <div class="sectionhead">
-          <h2>Aprender</h2>
-          <p>Las tarjetas aparecen directamente. El intervalo depende de tus aciertos y errores.</p>
+      <div id="studyHome">
+        <h2>¿Qué te apetece hoy?</h2>
+        <div class="home">
+          <button class="mode main" data-start="class"><b>Clase</b><span id="classInfo"></span></button>
+          <button class="mode" data-start="discover"><b>Descubrir</b><span>Muchas palabras nuevas, sin final</span></button>
+          <button class="mode expr" data-start="expr" id="goExpr"><b>Expresiones</b><span id="exprInfo"></span></button>
         </div>
-        <select class="field" id="studyMode" aria-label="Modo"><option value="class">Modo clase</option><option value="discover">Modo descubrir</option></select>
-        <div class="multi" id="modesMulti"></div>
-        <select class="field" id="poolCap" title="Máximo de palabras en aprendizaje a la vez: al llegar, no entran palabras nuevas"><option value="15">Máx. 15 aprendiendo a la vez</option><option value="30">Máx. 30 aprendiendo a la vez</option><option value="50">Máx. 50 aprendiendo a la vez</option><option value="100">Máx. 100 aprendiendo a la vez</option></select>
-        <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
+        <details class="options"><summary>Opciones</summary>
+          <div class="multi" id="modesMulti"></div>
+          <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
+        </details>
+      </div>
+      <div id="studySession" class="hidden">
+      <div class="between">
+        <button class="btn" id="backHome">Volver</button>
         <button class="btn" id="finishStudy">Finalizar y ver resumen</button>
       </div>
-
-      <p class="muted small hint" id="poolHint">«Máx. N aprendiendo a la vez»: cuando tienes N palabras en «Aprendiendo» no entran palabras nuevas hasta que otras pasen a «Conocida».</p>
         <div class="studybox">
         <div class="muted small" id="studycount">Preparando sesión…</div>
         <div class="studyword" id="cardword">Importa la lista</div>
@@ -133,6 +137,7 @@
           <button class="btn primary" id="nextCard">Empezar sesión</button>
           <button class="btn hidden" id="skipCard">Saltar</button>
         </div>
+      </div>
       </div>
     </section>
 

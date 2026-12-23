@@ -27,8 +27,10 @@
     })();
   </script>
   <script src="tests.js?v=9" defer></script>
-  <script src="srs.js?v=12" defer></script>
-  <script src="app.js?v=12" defer></script>
+  <script src="srs.js?v=15" defer></script>
+  <script src="app.js?v=15" defer></script>
+  <script src="conj.js?v=15" defer></script>
+  <script src="extras.js?v=15" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -113,6 +115,7 @@
           <button class="mode" data-start="discover"><b>Descubrir</b><span>Muchas palabras nuevas, sin final</span></button>
           <button class="mode expr" data-start="expr" id="goExpr"><b>Expresiones</b><span id="exprInfo"></span></button>
         </div>
+        <div id="extras"></div>
         <details class="options"><summary>Opciones</summary>
           <div class="multi" id="modesMulti"></div>
           <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
@@ -121,6 +124,7 @@
       <div id="studySession" class="hidden">
       <div class="between">
         <button class="btn" id="backHome">Volver</button>
+        <button class="btn" id="fixWord">Corregir traducción</button>
         <button class="btn" id="finishStudy">Finalizar y ver resumen</button>
       </div>
         <div class="studybox">

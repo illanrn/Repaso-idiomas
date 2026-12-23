@@ -459,3 +459,23 @@ html.force-mobile #poolCap { flex: 1 1 100%; }
 html.force-mobile .hint { font-size: 12px; }
 html.force-mobile .scrollhint { display: block; }
 /* END force-mobile */
+
+/* Aprender */
+.home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 680px; }
+.mode { display: flex; flex-direction: column; gap: 4px; padding: 18px 14px; text-align: left; border: 2px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--ink); }
+.mode b { font-size: 21px; }
+.mode:hover, .mode:focus-visible { border-color: var(--blue); }
+.mode.main { grid-column: 1 / -1; padding: 34px 22px; background: var(--blue); border-color: var(--blue); color: #fff; }
+.mode.expr { background: var(--amber-bg); border-color: var(--amber-bg); }
+.options { margin-top: 18px; color: var(--muted); }
+.options > * { margin-top: 8px; }
+.badge { display: inline-block; margin: 0 3px; padding: 2px 10px; border-radius: 99px; background: var(--bg); }
+.badge.new { background: var(--blue); color: #fff; }
+.badge.expr { background: var(--amber-bg); color: var(--amber); }
+.mastery { width: 180px; height: 7px; margin: 10px auto 4px; border-radius: 9px; background: var(--line); overflow: hidden; }
+.mastery span { display: block; height: 100%; background: var(--green); transition: width .4s; }
+.choice.right { border-color: var(--green); background: var(--green-bg); opacity: 1 !important; }
+.choice.wrong { border-color: var(--red); background: #fbeaea; }
+.exprbar { display: flex; flex: 1; border-radius: 6px; overflow: hidden; text-align: center; }
+.exprbar .s-mastered { background: #15803d; color: #fff; } .exprbar .s-known { background: #65a30d; }
+.exprbar .s-learning { background: #d97706; } .exprbar .s-new { background: #e2e8f0; }

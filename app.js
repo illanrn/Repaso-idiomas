@@ -535,7 +535,8 @@
       file: files[0],
       flag: String(item.flag || "").trim(),
       files: [...new Set(files)],
-      locale: String(item.locale || id)
+      locale: String(item.locale || id),
+      expressions: String(item.expressions || "").trim()
     };
   }
 
@@ -557,6 +558,7 @@
     state.testItems = [];
     state.placement = null;
 
+    showHome();
     $("languageSelect").value = language.id;
     $("languageLogo").textContent = language.flag || language.id.toUpperCase();
     document.documentElement.dataset.lang = language.id;
@@ -597,7 +599,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v9`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v12`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -697,9 +699,10 @@
     updateStatistics();
     renderTable();
     updateExportButton();
+    renderHome();
   }
 
-  const COLS = [["rank", "#"], ["lemma", "Palabra"], ["pronunciation", "Pronunciación"], ["pos", "Categoría"], ["level", "Nivel"], ["es", "Español"], ["en", "Inglés"]];
+  const COLS = [["rank", "#"], ["lemma", "Palabra"], ["pronunciation", "Pronunciación"], ["pos", "Categoría"], ["type", "Tipo"], ["level", "Nivel"], ["es", "Español"], ["en", "Inglés"]];
   const STATUSES = [["new", "No conocida"], ["learning", "Aprendiendo"], ["known", "Conocida"], ["mastered", "Dominada"], ["ignored", "Omitida"]];
   const TYPES = [["word", "Palabras"], ["expr", "Expresiones"]];
   const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => [l, l]);
@@ -707,9 +710,10 @@
   const MODES = [["choice", "Elegir traducción"], ["reverse", "Elegir la palabra"], ["typing", "Escribir"], ["tf", "Verdadero / falso"]];
   const ui = { type: new Set(["word", "expr"]), modes: new Set(Array.isArray(savedModes) ? savedModes : ["choice", "reverse", "typing"]), status: new Set(STATUSES.map((s) => s[0])), level: new Set(LEVELS.map((l) => l[0])), cols: new Set(window.innerWidth < 700 ? ["lemma", "level", "es"] : ["rank", "lemma", "pos", "level", "es", "en"]) };
   try { const saved = JSON.parse(localStorage.getItem("vocab.cols")); if (Array.isArray(saved)) ui.cols = new Set(saved); } catch (e) { /* sin preferencia guardada */ }
+  ui.cols.add("type");
   function cell(key, word) {
-    const v = word[key];
-    if (key === "lemma") return `<td class="word" data-k="lemma">${escapeHTML(v)}${word.pos === "expr" ? ' <span class="tag">Expresión</span>' : ""}</td>`;
+    const v = key === "type" ? (word.pos === "expr" ? "Expresión" : "Palabra") : word[key];
+    if (key === "lemma") return `<td class="word" data-k="lemma">${escapeHTML(v)}</td>`;
     if (key === "level") return `<td data-k="level"><span class="tag">${escapeHTML(v || "—")}</span></td>`;
     return `<td class="${key === "rank" ? "rank" : ""}" data-k="${key}">${escapeHTML(v || "—")}</td>`;
   }
@@ -744,23 +748,6 @@
   $("pageSize").value = String(pageSize);
   $("pageSize").addEventListener("change", () => { pageSize = Number($("pageSize").value); localStorage.setItem("vocab.pageSize", pageSize); state.page = 0; renderTable(); });
   buildMulti("modesMulti", "Pruebas", MODES, ui.modes, () => localStorage.setItem("vocab.modes", JSON.stringify([...ui.modes])));
-  let poolCap = Number(localStorage.getItem("vocab.poolCap")) || 30;
-  $("poolCap").value = String(poolCap);
-  $("poolCap").addEventListener("change", () => { poolCap = Number($("poolCap").value); localStorage.setItem("vocab.poolCap", poolCap); });
-  const applyStudyMode = () => {
-    const isClass = $("studyMode").value === "class";
-    $("poolCap").classList.toggle("hidden", !isClass);
-    $("poolHint").textContent = isClass
-      ? "Clase: una tanda centrada en repasar lo que peor te sabes, con entre 2 y 6 nuevas (1 si llegas al máximo)."
-      : "Descubrir: sin fin ni límite de nuevas, mezcladas con repasos.";
-  };
-  $("studyMode").value = localStorage.getItem("vocab.studyMode") || "class";
-  applyStudyMode();
-  $("studyMode").addEventListener("change", () => {
-    localStorage.setItem("vocab.studyMode", $("studyMode").value);
-    applyStudyMode();
-    if (state.seen) startStudySession();
-  });
   buildMulti("colsMulti", "Columnas", COLS, ui.cols, () => { localStorage.setItem("vocab.cols", JSON.stringify([...ui.cols])); renderTable(); });
 
   function renderTable() {
@@ -1082,11 +1069,39 @@
   }
 
   function selectStudyQueue() {
-    const words = state.words.filter((w) => w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
-    return window.SRS.buildQueue(words, { mode: $("studyMode").value, now: now(), seen: new Set(state.seen?.keys()), poolCap });
+    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
+    return window.SRS.buildQueue(words, { mode: state.mode === "discover" ? "discover" : "class", now: now(), seen: new Set(state.seen?.keys()) });
   }
 
-  function startStudySession() {
+  function renderHome() {
+    const studied = state.words.filter((w) => w.status !== "ignored");
+    const due = studied.filter((w) => w.reps && w.status !== "mastered" && w.due <= now()).length;
+    const expr = studied.filter((w) => w.pos === "expr");
+    $("classInfo").textContent = due ? `${due} repasos te esperan, con alguna palabra nueva` : "Palabras nuevas y lo que estás aprendiendo";
+    $("exprInfo").textContent = `${expr.filter((w) => w.reps).length} de ${expr.length} empezadas`;
+    $("goExpr").classList.toggle("hidden", !expr.length);
+  }
+  function showHome() {
+    state.current = null;
+    $("studyHome").classList.remove("hidden");
+    $("studySession").classList.add("hidden");
+    renderHome();
+  }
+  // Camino hacia «Dominada» (60 días), en escala logarítmica para que los primeros pasos se noten.
+  const mastery = (w) => Math.min(100, Math.round(100 * Math.log(1 + (w.interval || 0)) / Math.log(61)));
+  function renderCardMeta(word) {
+    const tag = !word.reps ? '<span class="badge new">Nueva</span>' : "";
+    const kind = word.pos === "expr" ? '<span class="badge expr">Expresión</span>' : "";
+    const history = word.reps ? `Vista ${word.reps} ${word.reps === 1 ? "vez" : "veces"}, ${word.lapses || 0} ${word.lapses === 1 ? "fallo" : "fallos"}` : "Primera vez";
+    $("cardmeta").innerHTML = `<div>${tag}${kind}<span class="badge">${escapeHTML(word.level || "sin nivel")}</span></div>
+      <div class="mastery" role="img" aria-label="Aprendida al ${mastery(word)} %"><span style="width:${mastery(word)}%"></span></div>
+      <small>Aprendida al ${mastery(word)} %. ${history}.</small>`;
+  }
+
+  function startStudySession(mode = state.mode || "class") {
+    state.mode = mode;
+    $("studyHome").classList.add("hidden");
+    $("studySession").classList.remove("hidden");
     state.queue = selectStudyQueue();
     state.current = null;
     state.seen = new Map(); // id -> { word, ok } (primer intento de cada palabra)
@@ -1135,7 +1150,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v9 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v12 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1149,7 +1164,7 @@
   }
 
   function showNextCard() {
-    if (!state.queue.length && $("studyMode").value === "discover") state.queue = selectStudyQueue(); // sin fin: se rellena hasta que pulses Finalizar o no queden palabras
+    if (!state.queue.length && state.mode === "discover") state.queue = selectStudyQueue(); // sin fin: se rellena hasta que pulses Finalizar o no queden palabras
     const word = state.queue.shift() || null;
     state.current = word;
     state.answered = false;
@@ -1159,8 +1174,8 @@
     $("studyControls").classList.remove("hidden");
     $("skipCard").classList.add("hidden");
     if (!word) return renderSessionSummary();
-    $("studycount").textContent = `Vistas: ${state.seen.size} · en cola: ${state.queue.length + 1}`;
-    $("cardmeta").textContent = `${word.pos === "expr" ? "Expresión" : "#" + (word.rank || "añadida")} · ${word.level || "sin nivel"} · ${word.status === "new" ? "Nueva" : "Repaso"}`;
+    $("studycount").textContent = state.mode === "discover" ? `${state.seen.size} vistas` : `Quedan ${state.queue.length + 1} tarjetas`;
+    renderCardMeta(word);
     $("studyControls").classList.add("hidden");
     $("speakBtn").classList.toggle("hidden", !voiceAvailable());
     renderExercise(word);
@@ -1181,7 +1196,7 @@
     if (autoSpeak() && mode !== "reverse") speak(speechText(word));
     const choiceButtons = (items, label, isCorrect) => {
       prompt.innerHTML = `<p class="muted small">${label}</p><div class="choices">${items.map((t, i) => `<button class="choice" data-i="${i}">${i + 1}. ${escapeHTML(t)}</button>`).join("")}</div>`;
-      prompt.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => submitAnswer(isCorrect(Number(b.dataset.i)))));
+      prompt.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => { const ok = isCorrect(Number(b.dataset.i)); b.classList.add(ok ? "right" : "wrong"); submitAnswer(ok); }));
     };
     $("cardword").textContent = withArticle(word);
     if (mode === "typing") {
@@ -1231,7 +1246,7 @@
       // La práctica adelantada (antes de que venza) no alarga el intervalo.
       const early = !wasNew && word.due > now();
       if (!early || !correct) updateSchedule(word, correct);
-      need = !correct ? ($("studyMode").value === "class" ? 2 : 1) : wasNew && $("studyMode").value === "class" ? 1 : 0;
+      need = !correct ? (state.mode === "discover" ? 1 : 2) : wasNew && state.mode !== "discover" ? 1 : 0;
       logReview(correct);
       state.seen.set(word.id, { word, ok: correct });
       save();
@@ -1240,6 +1255,7 @@
       need = correct ? need - 1 : 2;
     }
     state.need.set(word.id, need);
+    renderCardMeta(word);
     // Lo que aún no te sabes vuelve en la misma sesión; antes si has fallado.
     if (need > 0) state.queue.splice(Math.min(correct ? 6 : 3, state.queue.length), 0, word);
     $("promptArea").querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
@@ -1259,7 +1275,7 @@
     $("studycount").textContent = "Sesión terminada";
     $("cardword").textContent = seen.length ? `${seen.filter((s) => s.ok).length}/${seen.length} aciertos` : "No hay palabras pendientes";
     const learningNow = state.words.filter((word) => word.status === "learning").length;
-    $("cardmeta").textContent = seen.length ? "Elige el estado de cada palabra. «Aprendiendo» las seguirás repasando; «Dominada» u «Omitida» no vuelven a salir." : `No queda nada por hacer ahora. Tienes ${learningNow} palabras aprendiendo (máximo ${poolCap}): vuelve más tarde.`;
+    $("cardmeta").textContent = seen.length ? "Elige el estado de cada palabra. «Aprendiendo» las seguirás repasando; «Dominada» u «Omitida» no vuelven a salir." : `No queda nada por hacer ahora. Tienes ${learningNow} palabras aprendiendo: vuelve más tarde.`;
     const STATE_OPTIONS = [["learning", "Aprendiendo"], ["known", "Conocida"], ["mastered", "Dominada"], ["ignored", "Omitida"], ["new", "No conocida"]];
     $("promptArea").innerHTML = seen.length ? `<div class="summary">${seen.map(({ word, ok }, i) => `<div class="summaryrow"><span class="${ok ? "correct" : "incorrect"}">${ok ? "✓" : "✗"}</span> <b>${escapeHTML(withArticle(word))}</b> <span class="muted grow">${escapeHTML(glossOf(word))}</span>
         <select class="field" data-s="${i}">${STATE_OPTIONS.map(([v, t]) => `<option value="${v}" ${word.status === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>`).join("")}</div>
@@ -1277,7 +1293,7 @@
       save(); renderAll();
       $("promptArea").innerHTML = `<p class="correct">Estados guardados.</p>`;
     });
-    $("nextCard").textContent = "Nueva sesión";
+    $("nextCard").textContent = "Volver a Aprender";
     $("studyControls").classList.remove("hidden");
   }
 
@@ -1295,7 +1311,7 @@
     renderSessionSummary();
   });
   $("nextCard").addEventListener("click", () => {
-    if (!state.current) startStudySession();
+    if (!state.current) showHome();
   });
   $("skipCard").addEventListener("click", () => {
     if (state.current) state.queue.push(state.current);
@@ -1303,8 +1319,10 @@
   });
   $("startStudy").addEventListener("click", () => {
     document.querySelector('[data-tab="study"]').click();
-    startStudySession();
+    startStudySession("class");
   });
+  document.querySelectorAll("[data-start]").forEach((b) => b.addEventListener("click", () => startStudySession(b.dataset.start)));
+  $("backHome").addEventListener("click", showHome);
 
   // ------------------------------------------------------------------------
   // Lectura libre: seleccionar formas conjugadas y añadir lemas
@@ -1718,6 +1736,11 @@
       <div class="legend">${DASH_STATES.map(([s, n]) => `<span><i class="dot s-${s}"></i>${n}</span>`).join("")}</div>
       ${byLevel.map((l) => `<div class="hrow"><b>${l.level}</b><div class="hbar" style="width:${dashView === "pct" ? 100 : Math.max(4, Math.round((l.total / max) * 100))}%">${DASH_STATES.map(([s, n]) => l.counts[s] ? `<span class="s-${s}" style="flex:${l.counts[s]}" title="${n}: ${nf(l.counts[s])}">${dashView === "pct" ? Math.round((l.counts[s] / l.total) * 100) + (l.counts[s] / l.total > 0.07 ? "%" : "") : l.counts[s] / l.total > 0.12 ? nf(l.counts[s]) : ""}</span>` : "").join("")}</div><small class="muted">${nf(l.total)}</small></div>`).join("")}
       <div class="seg"><button class="btn ${dashView === "pct" ? "primary" : ""}" data-dview="pct">Ver en %</button> <button class="btn ${dashView === "n" ? "primary" : ""}" data-dview="n">Ver en número</button></div>
+      <h3>Expresiones</h3>
+      ${PLACEMENT_LEVELS.map((level) => {
+        const ws = state.words.filter((w) => w.pos === "expr" && w.status !== "ignored" && levelOf(w) === level);
+        return ws.length ? `<div class="hrow"><b>${level}</b><div class="exprbar">${DASH_STATES.map(([s, n]) => { const c = ws.filter((w) => w.status === s).length; return c ? `<span class="s-${s}" style="flex:${c}" title="${n}: ${c}">${c}</span>` : ""; }).join("")}</div></div>` : "";
+      }).join("")}
       <h3>Mapa de palabras <small class="muted">(una casilla por palabra, de más a menos frecuente)</small></h3>
       <div class="legend">${DASH_STATES.map(([s, n]) => `<span><i class="dot s-${s}"></i>${n}</span>`).join("")}<span><i class="dot s-ignored"></i>Omitidas</span></div>
       <canvas id="heat" class="heat"></canvas><div id="heatTip" class="heattip hidden"></div>

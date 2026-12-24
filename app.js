@@ -617,7 +617,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v16`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v17`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1177,7 +1177,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v16 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v17 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1806,11 +1806,11 @@
   document.querySelectorAll(".tab").forEach((button) => {
     button.addEventListener("click", () => {
       document.querySelectorAll(".tab").forEach((tab) => tab.classList.toggle("active", tab === button));
-      ["words", "study", "dashboard", "test", "read"].forEach((sectionId) => {
+      ["words", "study", "dashboard", "test", "read", "profile"].forEach((sectionId) => {
         $(sectionId).classList.toggle("hidden", sectionId !== button.dataset.tab);
       });
       document.body.dataset.tab = button.dataset.tab;
-      $("overview").classList.toggle("hidden", button.dataset.tab === "read" || button.dataset.tab === "dashboard");
+      $("overview").classList.toggle("hidden", button.dataset.tab === "read" || button.dataset.tab === "dashboard" || button.dataset.tab === "profile");
       if (button.dataset.tab === "dashboard") renderDashboard();
     });
   });

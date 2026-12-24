@@ -27,10 +27,10 @@
     })();
   </script>
   <script src="tests.js?v=9" defer></script>
-  <script src="srs.js?v=15" defer></script>
-  <script src="app.js?v=15" defer></script>
-  <script src="conj.js?v=15" defer></script>
-  <script src="extras.js?v=15" defer></script>
+  <script src="srs.js?v=16" defer></script>
+  <script src="app.js?v=16" defer></script>
+  <script src="conj.js?v=16" defer></script>
+  <script src="extras.js?v=16" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -50,9 +50,7 @@
             <option value="">Cargando…</option>
           </select>
         </label>
-        <label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label>
-        <label class="btn" for="backup">Restaurar copia<input class="file" id="backup" type="file" accept=".json"></label>
-        <button class="btn" id="export">Exportar copia completa</button>
+        
       </div>
     </header>
 
@@ -62,6 +60,7 @@
       <button class="tab" data-tab="dashboard">Progreso</button>
       <button class="tab" data-tab="test">Test inicial</button>
       <button class="tab" data-tab="read">Leer</button>
+      <button class="tab" data-tab="profile">Perfil</button>
     </nav>
 
     <section id="overview">
@@ -107,6 +106,18 @@
       </div>
     </section>
 
+    <section id="profile" class="panel hidden">
+      <h2>Perfil</h2>
+      <h3>Tus datos</h3>
+      <div class="extras-row"><label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label>
+        <label class="btn" for="backup">Restaurar copia<input class="file" id="backup" type="file" accept=".json"></label>
+        <button class="btn" id="export">Exportar copia completa</button></div>
+      <h3>Ejercicios y voz</h3>
+          <div class="multi" id="modesMulti"></div>
+          <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
+        
+    </section>
+
     <section id="study" class="panel hidden">
       <div id="studyHome">
         <h2>¿Qué te apetece hoy?</h2>
@@ -116,10 +127,12 @@
           <button class="mode expr" data-start="expr" id="goExpr"><b>Expresiones</b><span id="exprInfo"></span></button>
         </div>
         <div id="extras"></div>
-        <details class="options"><summary>Opciones</summary>
-          <div class="multi" id="modesMulti"></div>
-          <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
-        </details>
+        
+      </div>
+      <div id="drillScreen" class="hidden">
+        <button class="btn" id="drillBack">Volver</button>
+        <h2 id="drillTitle"></h2>
+        <div id="tensePicker"></div><div id="drill"></div>
       </div>
       <div id="studySession" class="hidden">
       <div class="between">
@@ -157,8 +170,7 @@
       </div>
 
       <div id="placementIntro" class="placement-intro">
-        <p>Hay una lectura por nivel (A1-C2). Marca únicamente las palabras que no conoces.</p>
-        <p>Se cuentan las palabras desconocidas <strong>acumuladas desde A1</strong> (25 por nivel). Superas un nivel si no pasan del <strong>15 %</strong>; el test se detiene en el primer nivel que no superes.</p>
+        <p>Primero lees tres textos (A2, B2 y C2) y después, si hace falta, uno intermedio. Marca solo las palabras que no conoces.</p>
         <p class="hint" id="placementAvailability"></p>
         <button class="btn primary" id="startPlacement">Comenzar evaluación</button>
       </div>

@@ -35,13 +35,30 @@
     if (form) form.onsubmit = (e) => { e.preventDefault(); answer(form.querySelector("input").value); };
   }
 
+  // Teclas para las letras francesas, bajo cualquier casilla de respuesta.
+  const addAccents = () => document.querySelectorAll('#promptArea input:not([type=checkbox]), #drill input').forEach((input) => {
+    if (input.dataset.accents || $("languageSelect").value !== "fr") return;
+    input.dataset.accents = "1";
+    const row = document.createElement("div");
+    row.className = "extras-row accents";
+    [..."éèêëàâçîïôùûœ"].forEach((c) => {
+      const key = document.createElement("button");
+      key.type = "button"; key.className = "btn"; key.textContent = c;
+      key.onpointerdown = (e) => e.preventDefault();
+      key.onclick = () => { if (input.disabled) return; input.setRangeText(c, input.selectionStart, input.selectionEnd, "end"); input.focus(); };
+      row.append(key);
+    });
+    (input.closest("form") || input.parentElement).after(row);
+  });
+  new MutationObserver(addAccents).observe($("study"), { childList: true, subtree: true });
+
   $("fixWord").onclick = () => {
     const word = window.App.state.current;
     if (!word) return;
     const es = prompt(`Traducción al español de «${word.lemma}»`, word.es || "");
     if (!es?.trim()) return;
     const fixes = JSON.parse(localStorage.getItem("vocab.fixes") || "{}");
-    fixes[`${$("languageSelect").value}:${word.lemma}`] = { es: es.trim() };
+    fixes[`${$("languageSelect").value}:${word.lemma}`] = { ...fixes[`${$("languageSelect").value}:${word.lemma}`], es: es.trim() };
     localStorage.setItem("vocab.fixes", JSON.stringify(fixes));
     word.es = es.trim();
     window.App.save();
@@ -50,38 +67,50 @@
 
   Promise.all(["data/fr-verbos.tsv", "data/fr-temas.tsv", "data/fr-confusas.tsv"].map(rows)).then(([v, themes, pairs]) => {
     verbs = new Map(v.map(([lemma, regime, present, pp, aux]) => [lemma, { regime, present, pp, aux: aux?.trim() }]));
-    $("extras").innerHTML = `<h3>Por temas</h3><div class="extras-row">${themes.map(([t], i) => `<button class="btn" data-theme-i="${i}">${t}</button>`).join("")}</div>
-      <h3>Práctica</h3><div class="extras-row"><button class="btn" id="goVerbs">Conjugar verbos</button><button class="btn" id="goPairs">No las confundas</button></div><div id="tensePicker"></div><div id="drill"></div>`;
+    $("extras").innerHTML = `<div class="home"><button class="mode" id="goVerbs"><b>Verbos</b><span>Conjugación</span></button>
+      <button class="mode" id="goPairs"><b>No las confundas</b><span>Parejas traicioneras</span></button></div>
+      <h3>Por temas</h3><div class="extras-row">${themes.map(([t], i) => `<button class="btn" data-theme-i="${i}">${t}</button>`).join("")}</div>`;
     $("extras").querySelectorAll("[data-theme-i]").forEach((b) => { b.onclick = () => window.App.startTheme(themes[b.dataset.themeI][1].trim().split(" ")); });
+    const screen = (title) => {
+      $("studyHome").classList.add("hidden");
+      $("drillScreen").classList.remove("hidden");
+      $("drillTitle").textContent = title;
+      $("tensePicker").innerHTML = $("drill").innerHTML = "";
+    };
+    $("drillBack").onclick = () => { $("drillScreen").classList.add("hidden"); $("studyHome").classList.remove("hidden"); };
     $("goVerbs").onclick = () => {
+      screen("Verbos");
       const { TENSES, conjugate, isRegular } = window.Conj;
-      const chosen = new Set(JSON.parse(localStorage.getItem("vocab.tenses") || '["présent","passé composé","imparfait","futur"]'));
-      // La tabla, más los regulares en -er que ya estés estudiando.
-      const pool = new Map(verbs);
-      window.App.state.words.forEach((w) => { if (w.pos === "v" && w.reps && !pool.has(w.lemma) && isRegular(w.lemma)) pool.set(w.lemma, {}); });
-      const next = () => {
-        const [lemma, data] = pick([...pool]);
-        const tense = pick([...chosen]);
-        const forms = conjugate(lemma, ["entrer", "monter", "tomber", "retourner"].includes(lemma) ? { aux: "e" } : data)[tense];
-        const i = Math.floor(Math.random() * forms.length);
-        const person = tense === "impératif" ? ["(tu)", "(nous)", "(vous)"][i] : PEOPLE[i];
-        return { hint: `${tense} · escribe solo el verbo`, ask: `${person} … (${lemma})`, solution: forms[i], table: forms.join(", ") };
-      };
-      drill(next);
-      $("tensePicker").innerHTML = `<details class="options"><summary>Tiempos</summary>${TENSES.map((t) => `<label class="check"><input type="checkbox" value="${t}"${chosen.has(t) ? " checked" : ""}> ${t}</label>`).join(" ")}</details>`;
-      $("tensePicker").onchange = (e) => {
-        if (e.target.checked) chosen.add(e.target.value);
-        else if (chosen.size > 1) chosen.delete(e.target.value);
-        else e.target.checked = true;
-        localStorage.setItem("vocab.tenses", JSON.stringify([...chosen]));
-        drill(next);
+      const cfg = JSON.parse(localStorage.getItem("vocab.verbs") || "null") || { tenses: ["présent", "passé composé"], types: ["regular", "irregular"] };
+      const box = (group, value, label) => `<label class="check"><input type="checkbox" data-g="${group}" value="${value}"${cfg[group].includes(value) ? " checked" : ""}> ${label}</label>`;
+      $("tensePicker").innerHTML = `<h3>Tiempos</h3><div class="extras-row">${TENSES.map((t) => box("tenses", t, t)).join("")}</div>
+        <h3>Verbos</h3><div class="extras-row">${box("types", "regular", "Regulares")}${box("types", "irregular", "Irregulares y con cambios")}</div>
+        <button class="btn primary" id="startVerbs">Practicar</button>`;
+      $("startVerbs").onclick = () => {
+        ["tenses", "types"].forEach((g) => { cfg[g] = [...$("tensePicker").querySelectorAll(`[data-g="${g}"]:checked`)].map((x) => x.value); });
+        const pool = new Map(verbs);
+        window.App.state.words.forEach((w) => { if (w.pos === "v" && w.reps && !pool.has(w.lemma) && isRegular(w.lemma)) pool.set(w.lemma, {}); });
+        const list = [...pool].filter(([lemma, v]) => cfg.types.includes(v.present ? "irregular" : "regular"));
+        if (!cfg.tenses.length || !list.length) { $("drill").textContent = "Elige al menos un tiempo y un tipo de verbo."; return; }
+        localStorage.setItem("vocab.verbs", JSON.stringify(cfg));
+        drill(() => {
+          const [lemma, data] = pick(list);
+          const tense = pick(cfg.tenses);
+          const forms = conjugate(lemma, ["entrer", "monter", "tomber", "retourner"].includes(lemma) ? { aux: "e" } : data)[tense];
+          const i = Math.floor(Math.random() * forms.length);
+          const person = tense === "impératif" ? ["(tu)", "(nous)", "(vous)"][i] : PEOPLE[i];
+          return { hint: `${tense} · escribe solo el verbo`, ask: `${person} … (${lemma})`, solution: forms[i], table: forms.join(", ") };
+        });
       };
     };
-    $("goPairs").onclick = () => ($("tensePicker").innerHTML = "", drill(() => {
-      const [a, esA, b, esB] = pick(pairs);
-      const first = Math.random() < 0.5;
-      return { hint: "¿Cuál es?", ask: first ? esA : esB.trim(), options: Math.random() < 0.5 ? [a, b] : [b, a], solution: first ? a : b };
-    }));
+    $("goPairs").onclick = () => {
+      screen("No las confundas");
+      drill(() => {
+        const [a, esA, b, esB] = pick(pairs);
+        const first = Math.random() < 0.5;
+        return { hint: "¿Cuál es?", ask: first ? esA : esB.trim(), options: Math.random() < 0.5 ? [a, b] : [b, a], solution: first ? a : b };
+      });
+    };
     const sync = () => $("extras").classList.toggle("hidden", $("languageSelect").value !== "fr");
     $("languageSelect").addEventListener("change", sync);
     sync();

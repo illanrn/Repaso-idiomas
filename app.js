@@ -617,7 +617,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v15`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v16`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -875,8 +875,8 @@
           <div class="def">
             <b>Pronunciación:</b> ${escapeHTML(word.pronunciation || "Sin dato")}<br>
             <b>Categoría gramatical:</b> ${escapeHTML(word.pos || "Sin dato")}<br>
-            <b>Español:</b> ${escapeHTML(word.es || "Sin dato")}<br>
-            <b>English:</b> ${escapeHTML(word.en || "No entry")}<br>
+            <label>Español <input class="field" id="editEs" value="${escapeHTML(word.es || "")}"></label><br>
+            <label>English <input class="field" id="editEn" value="${escapeHTML(word.en || "")}"></label><br>
             <b>Definición:</b> ${makeDefinitionClickable(word.definition_fr || "Definición no disponible")}
           </div>
           <div class="small muted">Nivel estimado: ${escapeHTML(word.level || "—")} · Frecuencia: ${word.freq ?? "—"} por millón · Repasos: ${word.reps || 0} · Intervalo: ${word.interval || 0} días</div>
@@ -890,13 +890,22 @@
           </select>
           <div class="modalfoot">
             <button class="btn" id="removeWord">Quitar del vocabulario</button>
-            <button class="btn primary" id="saveWordStatus">Guardar estado</button>
+            <button class="btn primary" id="saveWordStatus">Guardar cambios</button>
           </div>
         </div>
       </div>
     `;
 
     $("modalStatus").value = word.status;
+    $("saveWordStatus").addEventListener("click", () => {
+      const es = $("editEs").value.trim(), en = $("editEn").value.trim();
+      if (es === (word.es || "") && en === (word.en || "")) return;
+      const fixes = JSON.parse(localStorage.getItem("vocab.fixes") || "{}");
+      const key = `${$("languageSelect").value}:${word.lemma}`;
+      fixes[key] = { ...fixes[key], ...(es && { es }), ...(en && { en }) };
+      localStorage.setItem("vocab.fixes", JSON.stringify(fixes));
+      Object.assign(word, fixes[key]);
+    });
     $("closeModal").addEventListener("click", closeModal);
     $("modalBackdrop").addEventListener("click", (event) => {
       if (event.target.id === "modalBackdrop") closeModal();
@@ -1168,7 +1177,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v15 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v16 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1204,8 +1213,8 @@
     const enabled = MODES.map(([m]) => m).filter((m) => ui.modes.has(m));
     if (!enabled.length) enabled.push("choice");
     // Palabras recién empezadas: pruebas fáciles; palabras ya conocidas: reconocer la palabra y escribirla.
-    const stage = word.status === "known" ? 2 : word.status === "learning" && (word.interval || 0) >= 3 ? 1 : 0;
-    const base = [{ choice: 5, tf: 3, reverse: 1, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 1 }, { choice: 1, tf: 1, reverse: 3, typing: 4 }][stage];
+    const stage = (word.interval || 0) >= 15 ? 3 : word.status === "known" ? 2 : word.status === "learning" && (word.interval || 0) >= 3 ? 1 : 0;
+    const base = [{ choice: 5, tf: 3, reverse: 1, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 1 }, { choice: 1, tf: 1, reverse: 3, typing: 4 }, { choice: 0, tf: 0, reverse: 2, typing: 8 }][stage];
     if (word.pos === "expr") base.typing = 0; // demasiadas traducciones válidas para corregirlas
     const weights = Object.fromEntries(enabled.map((m) => [m, base[m]]));
     let roll = Math.random() * Object.values(weights).reduce((x, y) => x + y, 0);
@@ -1466,7 +1475,7 @@
   function startPlacementTest() {
     const pool = placementPool();
     if (PLACEMENT_LEVELS.some((level) => [...pool.values()].filter((w) => levelOf(w) === level).length < PLACEMENT_MIN_WORDS)) return;
-    state.placement = { pool, unknownIds: new Set(), results: [], lastPassedIndex: -1, finished: false };
+    state.placement = { pool, unknownIds: new Set(), results: [], lastPassedIndex: -1, finished: false, shown: ["A2", "B2", "C2"], phase: 1, visible: new Set() };
     $("placementIntro").classList.add("hidden");
     $("placementResult").classList.add("hidden");
     $("placementRunner").classList.remove("hidden");
@@ -1476,7 +1485,7 @@
   function updatePlacementWordStats() {
     const placement = state.placement;
     if (!placement) return;
-    const total = placement.pool.size, unknown = placement.unknownIds.size;
+    const total = placement.visible.size, unknown = placement.unknownIds.size;
     $("placementWordStats").innerHTML = `
       <div><strong>${total - unknown}/${total}</strong><span>Palabras reconocidas</span></div>
       <div><strong>${unknown}</strong><span>Marcadas como desconocidas</span></div>
@@ -1485,10 +1494,10 @@
 
   function renderPlacementStage() {
     const placement = state.placement, passages = getLanguagePlacementPassages();
-    $("placementStage").textContent = `Test de nivel · ${PLACEMENT_LEVELS.length} lecturas de dificultad creciente`;
-    $("placementStageScore").textContent = `${placement.pool.size} palabras evaluables`;
+    $("placementStage").textContent = placement.phase === 1 ? "Paso 1 de 2 · ubicar el tramo (A, B o C)" : "Paso 2 de 2 · afinar";
+    $("placementStageScore").textContent = `${placement.shown.length} lectura(s)`;
     $("placementBar").style.width = "0%";
-    $("placementReadings").innerHTML = PLACEMENT_LEVELS.map((level) => {
+    $("placementReadings").innerHTML = placement.shown.map((level) => {
       const passage = passages[level];
       return `<article class="placement-reading placement-reading-long"><h3>${escapeHTML(passage.title)}</h3><p>${getPlacementTokens(passage.text).map((token) => {
         if (!/^[\p{L}\p{M}]/u.test(token)) return escapeHTML(token);
@@ -1497,12 +1506,13 @@
         return `<button type="button" class="placement-word" data-placement-word="${escapeHTML(word.id)}" aria-pressed="false" title="Marcar como no conocida">${escapeHTML(token)}</button>`;
       }).join("")}</p></article>`;
     }).join("");
+    $("placementReadings").querySelectorAll("[data-placement-word]").forEach((el) => placement.visible.add(el.dataset.placementWord));
     $("placementHint").textContent = "Marca todas las palabras que no conoces (en cualquier lectura). Después calcula tu nivel.";
     $("placementFeedback").classList.add("hidden");
     $("continuePlacement").classList.add("hidden");
     $("submitPlacement").classList.remove("hidden");
     $("submitPlacement").disabled = false;
-    $("submitPlacement").textContent = "Calcular mi nivel";
+    $("submitPlacement").textContent = placement.phase === 1 ? "Continuar" : "Calcular mi nivel";
     updatePlacementWordStats();
   }
 
@@ -1524,18 +1534,31 @@
   function submitPlacementStage() {
     const placement = state.placement;
     if (!placement || placement.finished) return;
-    let cumTotal = 0, cumUnknown = 0, rateSum = 0, failed = false;
-    placement.results = PLACEMENT_LEVELS.map((level, index) => {
-      const words = [...placement.pool.values()].filter((w) => levelOf(w) === level);
+    const measure = (level) => {
+      const words = [...placement.pool.values()].filter((w) => levelOf(w) === level && placement.visible.has(w.id));
       const unknown = words.filter((w) => placement.unknownIds.has(w.id)).length;
-      cumTotal += words.length; cumUnknown += unknown;
-      // Cada nivel pesa lo mismo: media de los % de desconocidas de A1 hasta este nivel.
-      rateSum += words.length ? unknown / words.length : 1;
-      const cumRate = rateSum / (index + 1);
-      const passed = !failed && words.length >= PLACEMENT_MIN_WORDS && cumRate <= PLACEMENT_MAX_UNKNOWN;
-      if (passed) placement.lastPassedIndex = index; else failed = true;
-      return { level, total: words.length, unknown, cumTotal, cumUnknown, known: cumTotal - cumUnknown, knownPercent: Math.round((1 - cumRate) * 100), passed };
-    });
+      const knownPercent = words.length ? Math.round((1 - unknown / words.length) * 100) : 0;
+      return { level, total: words.length, unknown, knownPercent, passed: knownPercent >= 100 - PLACEMENT_MAX_UNKNOWN * 100 };
+    };
+    if (placement.phase === 1) {
+      const failed = placement.shown.find((level) => !measure(level).passed);
+      const extra = { A2: "A1", B2: "B1", C2: "C1" }[failed];
+      if (extra) {
+        placement.phase = 2;
+        placement.shown = [extra];
+        renderPlacementStage();
+        window.scrollTo({ top: $("test").offsetTop, behavior: "smooth" });
+        return;
+      }
+    }
+    const seenLevels = new Set(["A2", "B2", "C2", ...placement.shown]);
+    placement.results = PLACEMENT_LEVELS.filter((level) => seenLevels.has(level)).map(measure);
+    // Los niveles no leídos se dan por superados si se supera uno superior.
+    placement.lastPassedIndex = -1;
+    for (const r of placement.results) {
+      if (!r.passed) break;
+      placement.lastPassedIndex = PLACEMENT_LEVELS.indexOf(r.level);
+    }
     placement.finished = true;
     renderPlacementResult();
   }
@@ -1554,8 +1577,8 @@
 
   function getPlacementClassification(levelIndex, lastPassedIndex) {
     if (lastPassedIndex < 0) return "No conocidas";
-    if (levelIndex < lastPassedIndex) return "Dominadas";
-    if (levelIndex === lastPassedIndex) return "Conocidas";
+    if (levelIndex <= lastPassedIndex - 2) return "Dominadas";
+    if (levelIndex === lastPassedIndex - 1) return "Conocidas";
     return "No conocidas";
   }
 
@@ -1578,7 +1601,7 @@
       const classification = getPlacementClassification(index, placement.lastPassedIndex);
       return `<tr>
         <td>${level}</td>
-        <td>${result ? `${result.unknown} de ${result.total} desconocidas · acumulado reconocido ${result.knownPercent} %` : "No evaluado"}</td>
+        <td>${result ? `${result.unknown} de ${result.total} desconocidas · conoces el ${result.knownPercent} %` : "Sin lectura"}</td>
         <td>${classification}</td>
       </tr>`;
     }).join("");
@@ -1596,7 +1619,7 @@
       <div class="placement-result-head">
         <h3>Resultado del diagnóstico</h3>
         <p>${headline}</p>
-        <p>En cada nivel se cuentan las desconocidas acumuladas desde A1 (cada nivel pesa lo mismo: media de sus % de desconocidas); se supera un nivel si no pasan del 15 % y el test se detiene en el primer nivel no superado. Los niveles inferiores al último superado se marcarán como dominados; ese último nivel quedará como conocido; el nivel no superado y los superiores quedarán como no conocidos.</p>
+        <p>Se dominan los niveles dos o más por debajo del tuyo; el anterior queda como conocido y se repasa poco a poco.</p>
       </div>
       <div class="tablewrap placement-result-table">
         <table>
@@ -1648,7 +1671,7 @@
         word.status = "mastered"; word.interval = 60; word.due = 0; word.reps = Math.max(1, Number(word.reps) || 0);
         counts.mastered += 1;
       } else if (classification === "Conocidas") {
-        word.status = "known"; word.interval = 3; word.due = currentTime;
+        word.status = "known"; word.interval = 30; word.due = currentTime + Math.ceil(Math.random() * 90) * DAY;
         counts.known += 1;
       } else {
         word.status = "new"; word.interval = 0; word.due = 0; word.reps = 0;

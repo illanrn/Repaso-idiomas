@@ -482,3 +482,5 @@ html.force-mobile .scrollhint { display: block; }
 .extras-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 #drill { margin-top: 14px; text-align: center; }
 #drill input { max-width: 260px; }
+.accents { justify-content: center; }
+.accents .btn { min-width: 36px; padding: 6px 8px; }

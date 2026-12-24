@@ -1,6 +1,6 @@
 # Vocabulaire
 
-> **Release 10:** modo Clase (repaso priorizado por dificultad, pocas nuevas) y modo Descubrir (sin límite). Fórmula en `srs.js`. Las expresiones son una categoría aparte (`data/fr-expressions.tsv`, escritas a mano, nivel orientativo). Sube los dos archivos nuevos.
+> **Versión 0.1.0.** Numeración `mayor.menor.parche`: el parche corrige fallos, la menor añade cosas y la 1.0.0 será la primera que des por lista para otras personas.
 
 > **Release 7 (idiomas y copia de seguridad):** selector de idioma (francés, alemán, sueco, italiano; solo se carga el último que usaste), pestañas por idioma en el panel de progreso, tabla de formas flexionadas para «Leer» (`data/<id>-forms.tsv`) y copia de seguridad compacta.
 >

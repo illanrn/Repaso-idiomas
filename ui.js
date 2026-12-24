@@ -1,0 +1,39 @@
+/* Pantalla de inicio y botón de compartir. */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const DAY = 86400000;
+  const key = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  function home() {
+    const state = window.App?.state;
+    if (!state?.words.length) return;
+    const words = state.words.filter((w) => w.status !== "ignored" && w.pos !== "expr");
+    const history = words.some((w) => w.reps || w.status !== "new");
+    const due = state.words.filter((w) => w.reps && (w.status === "learning" || w.status === "known") && w.due <= Date.now()).length;
+    const known = words.filter((w) => w.status === "known" || w.status === "mastered").length;
+    let log = {};
+    try { log = JSON.parse(localStorage.getItem(`vocab.log.${state.language.id}`)) || {}; } catch (e) { /* sin registro */ }
+    let streak = 0;
+    for (let k = log[key(Date.now())] ? 0 : 1; log[key(Date.now() - k * DAY)]; k++) streak++;
+    const week = Array.from({ length: 7 }, (_, i) => Date.now() - (6 - i) * DAY);
+    $("home").innerHTML = `<div class="hero">
+        <div class="big">🔥 ${streak}</div><p>${streak === 1 ? "día seguido" : "días seguidos"}</p>
+        <div class="week">${week.map((t) => `<span class="${log[key(t)] ? "on" : ""}">${"DLMXJVS"[new Date(t).getDay()]}</span>`).join("")}</div>
+        <p class="muted">${week.filter((t) => log[key(t)]).length} de los últimos 7 días</p>
+      </div>
+      <button class="cta" data-go="class">${due ? `Repasar <b>${due}</b>` : "Empezar una clase"}</button>
+      ${history ? "" : '<button class="btn" data-go="test">¿Ya sabes algo? Haz el test de nivel</button>'}
+      <div class="figures"><div><b>${known.toLocaleString("es-ES")}</b><span>palabras conocidas</span></div>
+        <div><b>${words.filter((w) => w.status === "learning").length}</b><span>aprendiendo</span></div>
+        <div><b>${(100 * known / (words.length || 1)).toFixed(1)} %</b><span>del diccionario</span></div></div>`;
+    $("home").querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => go(b.dataset.go); });
+  }
+  function go(what) {
+    document.querySelector(`[data-tab="${what === "test" ? "test" : "study"}"]`).click();
+    if (what === "class") document.querySelector('[data-start="class"]').click();
+  }
+  $("goTest").onclick = () => go("test");
+  if (navigator.canShare?.({ files: [new File(["x"], "x.txt", { type: "text/plain" })] })) $("share").classList.remove("hidden");
+  $("share").onclick = () => { window.App.state.shareNext = true; $("export").click(); };
+  window.UI = { home };
+  home();
+})();

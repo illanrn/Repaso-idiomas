@@ -29,6 +29,8 @@
       $("drillResult").innerHTML = `${ok ? "✓ Bien" : `✗ Era <b>${q.solution}</b>`} <button class="btn" id="drillNext">Siguiente</button>`;
       if (q.table) $("drillResult").insertAdjacentHTML("beforeend", `<br><small>${q.table}</small>`);
       $("drillNext").onclick = () => drill(next);
+      const button = $("drillNext");
+      if (ok) setTimeout(() => { if (button.isConnected) drill(next); }, 800);
     };
     $("drill").querySelectorAll("[data-o]").forEach((b) => { b.onclick = () => answer(b.dataset.o); });
     const form = $("drill").querySelector("form");
@@ -68,9 +70,8 @@
   Promise.all(["data/fr-verbos.tsv", "data/fr-temas.tsv", "data/fr-confusas.tsv"].map(rows)).then(([v, themes, pairs]) => {
     verbs = new Map(v.map(([lemma, regime, present, pp, aux]) => [lemma, { regime, present, pp, aux: aux?.trim() }]));
     $("extras").innerHTML = `<div class="home"><button class="mode" id="goVerbs"><b>Verbos</b><span>Conjugación</span></button>
-      <button class="mode" id="goPairs"><b>No las confundas</b><span>Parejas traicioneras</span></button></div>
-      <h3>Por temas</h3><div class="extras-row">${themes.map(([t], i) => `<button class="btn" data-theme-i="${i}">${t}</button>`).join("")}</div>`;
-    $("extras").querySelectorAll("[data-theme-i]").forEach((b) => { b.onclick = () => window.App.startTheme(themes[b.dataset.themeI][1].trim().split(" ")); });
+      <button class="mode" id="goPairs"><b>No las confundas</b><span>Parejas traicioneras</span></button>
+      <button class="mode" id="goThemes"><b>Por temas</b><span>${themes.length} temas</span></button></div>`;
     const screen = (title) => {
       $("studyHome").classList.add("hidden");
       $("drillScreen").classList.remove("hidden");
@@ -78,6 +79,11 @@
       $("tensePicker").innerHTML = $("drill").innerHTML = "";
     };
     $("drillBack").onclick = () => { $("drillScreen").classList.add("hidden"); $("studyHome").classList.remove("hidden"); };
+    $("goThemes").onclick = () => {
+      screen("Por temas");
+      $("tensePicker").innerHTML = `<div class="home">${themes.map(([t, l], i) => `<button class="mode" data-theme-i="${i}"><b>${t}</b><span>${l.trim().split(" ").length} palabras</span></button>`).join("")}</div>`;
+      $("tensePicker").querySelectorAll("[data-theme-i]").forEach((b) => { b.onclick = () => { $("drillBack").click(); window.App.startTheme(themes[b.dataset.themeI][1].trim().split(" ")); }; });
+    };
     $("goVerbs").onclick = () => {
       screen("Verbos");
       const { TENSES, conjugate, isRegular } = window.Conj;

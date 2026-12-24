@@ -484,3 +484,33 @@ html.force-mobile .scrollhint { display: block; }
 #drill input { max-width: 260px; }
 .accents { justify-content: center; }
 .accents .btn { min-width: 36px; padding: 6px 8px; }
+
+/* Aspecto de app */
+#home, #study, #profile, #dashboard { max-width: 760px; margin-inline: auto; width: 100%; }
+#home, #study { text-align: center; background: transparent; border: 0; box-shadow: none; }
+.home { margin-inline: auto; }
+.extras-row, .between { justify-content: center; }
+.accents { width: 100%; }
+.hero { padding: 24px 16px; margin-bottom: 14px; border-radius: 24px; text-align: center; background: linear-gradient(135deg, #312e81, #2563eb); color: #fff; }
+.hero .muted { color: #dbeafe; }
+.hero .big { font-size: 56px; font-weight: 800; line-height: 1; }
+.week { display: flex; justify-content: center; gap: 8px; }
+.week span { width: 30px; height: 30px; line-height: 30px; border-radius: 50%; background: #ffffff26; font-size: 13px; }
+.week span.on { background: #fbbf24; color: #1f2937; font-weight: 700; }
+.mastery.wide { width: min(320px, 90%); }
+.cta { width: 100%; padding: 20px; margin-bottom: 12px; border: 0; border-radius: 20px; background: #f59e0b; color: #1f2937; font-size: 22px; font-weight: 800; box-shadow: 0 5px 0 #b45309; }
+.cta:active { transform: translateY(4px); box-shadow: 0 1px 0 #b45309; }
+.figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+.figures div { padding: 14px 6px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+.figures b { display: block; font-size: 24px; } .figures span { color: var(--muted); font-size: 13px; }
+.mode, .choice { border-radius: 16px; transition: transform .12s; }
+.mode:active, .choice:active { transform: scale(.97); }
+.wordgrid { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.wordgrid .placement-word { padding: 10px 14px; border: 1px solid var(--line); border-radius: 99px; }
+.tab i { font-style: normal; margin-right: 6px; }
+@media (max-width: 700px) {
+  body { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  nav.tabs { position: fixed; inset: auto 0 0 0; z-index: 20; display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; margin: 0; padding: 6px 2px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--panel); border-top: 1px solid var(--line); }
+  nav.tabs .tab:not(.hidden) { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 4px 0; font-size: 10.5px; }
+  nav.tabs .tab i { margin: 0; font-size: 22px; }
+}

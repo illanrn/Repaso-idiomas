@@ -26,11 +26,12 @@
       window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
     })();
   </script>
-  <script src="tests.js?v=9" defer></script>
-  <script src="srs.js?v=17" defer></script>
-  <script src="app.js?v=17" defer></script>
-  <script src="conj.js?v=17" defer></script>
-  <script src="extras.js?v=17" defer></script>
+  <script src="tests.js?v=0.8.0" defer></script>
+  <script src="srs.js?v=0.8.0" defer></script>
+  <script src="app.js?v=0.8.0" defer></script>
+  <script src="conj.js?v=0.8.0" defer></script>
+  <script src="ui.js?v=0.8.0" defer></script>
+  <script src="extras.js?v=0.8.0" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -55,12 +56,13 @@
     </header>
 
     <nav class="tabs" aria-label="Secciones">
-      <button class="tab active" data-tab="words">Vocabulario</button>
-      <button class="tab" data-tab="study">Aprender</button>
-      <button class="tab" data-tab="dashboard">Progreso</button>
-      <button class="tab" data-tab="test">Test inicial</button>
-      <button class="tab" data-tab="read">Leer</button>
-      <button class="tab" data-tab="profile">Perfil</button>
+      <button class="tab active" data-tab="home"><i aria-hidden="true">🏠</i><span>Inicio</span></button>
+      <button class="tab" data-tab="study"><i aria-hidden="true">🎓</i><span>Aprender</span></button>
+      <button class="tab" data-tab="dashboard"><i aria-hidden="true">📈</i><span>Progreso</span></button>
+      <button class="tab" data-tab="words"><i aria-hidden="true">📚</i><span>Vocabulario</span></button>
+      <button class="tab" data-tab="read"><i aria-hidden="true">📖</i><span>Leer</span></button>
+      <button class="tab" data-tab="profile"><i aria-hidden="true">👤</i><span>Perfil</span></button>
+      <button class="tab hidden" data-tab="test">Test inicial</button>
     </nav>
 
     <section id="overview">
@@ -74,7 +76,7 @@
       <div class="bar"><span id="progress" style="width:0"></span></div>
     </section>
 
-    <section id="words" class="panel">
+    <section id="words" class="hidden panel">
       <div class="between">
         <div class="sectionhead">
           <h2>Vocabulario</h2>
@@ -106,12 +108,17 @@
       </div>
     </section>
 
+    <section id="home" class="panel"></section>
+
     <section id="profile" class="panel hidden">
       <h2>Perfil</h2>
       <h3>Tus datos</h3>
-      <div class="extras-row"><label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label>
-        <label class="btn" for="backup">Restaurar copia<input class="file" id="backup" type="file" accept=".json"></label>
-        <button class="btn" id="export">Exportar copia completa</button></div>
+      <div class="extras-row">
+        <label class="btn" for="backup">Restaurar copia<input class="file" id="backup" type="file" accept=".json,.txt"></label>
+        <button class="btn" id="export">Exportar copia completa</button>
+        <button class="btn hidden" id="share">Compartir copia</button></div>
+      <h3>Nivel</h3><button class="btn" id="goTest">Hacer el test de nivel</button>
+      <details class="options"><summary>Avanzado: usar un diccionario TSV propio</summary><label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label></details>
       <h3>Ejercicios y voz</h3>
           <div class="multi" id="modesMulti"></div>
           <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>

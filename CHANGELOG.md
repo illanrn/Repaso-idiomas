@@ -1,0 +1,13 @@
+# Versiones
+
+Formato: MAYOR.MENOR.PARCHE. Menor: funciones nuevas. Parche: arreglos. 1.0.0: primera versión estable para otras personas.
+La numeración anterior a 0.8.0 está reconstruida a partir del historial.
+
+- 0.8.0 (24/12): pantalla de inicio, navegación nueva y test por frecuencia.
+- 0.7.0 (24/12): test por fases, pestaña Perfil y ficha editable.
+- 0.6.0: verbos, temas y palabras que se confunden.
+- 0.5.0: pantalla de Aprender y correcciones de traducción.
+- 0.4.0: modos de estudio, criterio de repaso y expresiones.
+- 0.3.0 (20/12): varios idiomas y copia de seguridad.
+- 0.2.0 (15/12): evaluación y entrenamiento.
+- 0.1.0 (14/12): primera versión.

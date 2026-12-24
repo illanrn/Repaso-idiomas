@@ -75,10 +75,11 @@
     const screen = (title) => {
       $("studyHome").classList.add("hidden");
       $("drillScreen").classList.remove("hidden");
+      $("studyOptions").classList.add("hidden");
       $("drillTitle").textContent = title;
       $("tensePicker").innerHTML = $("drill").innerHTML = "";
     };
-    $("drillBack").onclick = () => { $("drillScreen").classList.add("hidden"); $("studyHome").classList.remove("hidden"); };
+    $("drillBack").onclick = () => { $("studyOptions").classList.remove("hidden"); $("drillScreen").classList.add("hidden"); $("studyHome").classList.remove("hidden"); };
     $("goThemes").onclick = () => {
       screen("Por temas");
       $("tensePicker").innerHTML = `<div class="home">${themes.map(([t, l], i) => `<button class="mode" data-theme-i="${i}"><b>${t}</b><span>${l.trim().split(" ").length} palabras</span></button>`).join("")}</div>`;

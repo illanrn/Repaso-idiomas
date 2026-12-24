@@ -16,7 +16,7 @@
     for (let k = log[key(Date.now())] ? 0 : 1; log[key(Date.now() - k * DAY)]; k++) streak++;
     const week = Array.from({ length: 7 }, (_, i) => Date.now() - (6 - i) * DAY);
     $("home").innerHTML = `<div class="hero">
-        <div class="big">🔥 ${streak}</div><p>${streak === 1 ? "día seguido" : "días seguidos"}</p>
+        <div class="big"><svg class="ico flame" aria-hidden="true"><use href="assets/icons.svg#flame"/></svg> ${streak}</div><p>${streak === 1 ? "día seguido" : "días seguidos"}</p>
         <div class="week">${week.map((t) => `<span class="${log[key(t)] ? "on" : ""}">${"DLMXJVS"[new Date(t).getDay()]}</span>`).join("")}</div>
         <p class="muted">${week.filter((t) => log[key(t)]).length} de los últimos 7 días</p>
       </div>
@@ -24,7 +24,7 @@
       ${history ? "" : '<button class="btn" data-go="test">¿Ya sabes algo? Haz el test de nivel</button>'}
       <div class="figures"><div><b>${known.toLocaleString("es-ES")}</b><span>palabras conocidas</span></div>
         <div><b>${words.filter((w) => w.status === "learning").length}</b><span>aprendiendo</span></div>
-        <div><b>${(100 * known / (words.length || 1)).toFixed(1)} %</b><span>del diccionario</span></div></div>`;
+        <div><b>${window.App.textCoverage().toFixed(0)} %</b><span>de un texto medio</span></div></div>`;
     $("home").querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => go(b.dataset.go); });
   }
   function go(what) {

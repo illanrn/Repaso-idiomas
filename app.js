@@ -569,7 +569,7 @@
 
     showHome();
     $("languageSelect").value = language.id;
-    $("languageLogo").textContent = language.flag || language.id.toUpperCase();
+    $("languageLogo").textContent = language.id.toUpperCase();
     document.documentElement.dataset.lang = language.id;
     $("languageSubtitle").textContent = `${language.name} · vocabulario y repetición espaciada`;
     $("tablearea").innerHTML = `<div class="empty">Cargando ${escapeHTML(language.name)}…</div>`;
@@ -625,7 +625,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.8.0`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.8.1`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -686,7 +686,7 @@
       : state.languages[0].id;
 
     $("languageSelect").innerHTML = state.languages.map((language) =>
-      `<option value="${escapeHTML(language.id)}">${language.flag ? escapeHTML(language.flag) + " " : ""}${escapeHTML(language.name)}</option>`
+      `<option value="${escapeHTML(language.id)}">${escapeHTML(language.name)}</option>`
     ).join("");
     $("languageSelect").disabled = false;
 
@@ -1186,7 +1186,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v0.8.0 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v0.8.1 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1687,9 +1687,18 @@
       const w = words[Math.floor(y / cell) * cols + Math.floor(x / cell)];
       if (!w) return tip.classList.add("hidden");
       tip.textContent = `${w.rank ? "#" + w.rank : "expr."} ${w.lemma} · ${w.level} · ${(DASH_STATES.find(([s]) => s === w.status) || ["", "Omitida"])[1]}`;
-      tip.style.left = `${x + 12}px`; tip.style.top = `${y + 12}px`; tip.classList.remove("hidden");
+      tip.classList.remove("hidden");
+      const left = Math.min(x + 12, canvas.clientWidth - tip.offsetWidth);
+      tip.style.left = `${canvas.offsetLeft + Math.max(0, left)}px`;
+      tip.style.top = `${canvas.offsetTop + y - 32}px`; // encima del dedo o del cursor
     };
+    canvas.onclick = canvas.onmousemove;
     canvas.onmouseleave = () => tip.classList.add("hidden");
+  }
+  // % de las palabras de un texto medio que conoces; las gramaticales (le, de, et…) se dan por sabidas.
+  function textCoverage() {
+    const freq = (list) => list.reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
+    return 100 * freq(state.words.filter((w) => w.status === "known" || w.status === "mastered" || isFunctionWord(w.lemma))) / (freq(state.words) || 1);
   }
   function renderDashboard() {
     const nf = (n) => Number(n).toLocaleString("es-ES");
@@ -1705,9 +1714,7 @@
     const t = now(), due = state.words.filter((w) => (w.status === "learning" || w.status === "known") && (w.due || 0) <= t && w.reps > 0).length;
     const fresh = state.words.filter((w) => w.status === "new" && levelOf(w) === work.level && !isFunctionWord(w.lemma) && (w.es || w.en)).length;
     const known = state.words.filter((w) => w.status === "known" || w.status === "mastered");
-    const freq = (list) => list.reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
-    // Las palabras gramaticales (le, de, et…) no se estudian: se dan por sabidas.
-    const coverage = 100 * freq(state.words.filter((w) => w.status === "known" || w.status === "mastered" || isFunctionWord(w.lemma))) / (freq(state.words) || 1);
+    const coverage = textCoverage();
     const log = readLog(), today = dayKey(), todayEntry = log[today] || [0, 0];
     let streak = 0;
     for (let k = log[today] ? 0 : 1; log[dayKey(Date.now() - k * DAY)]; k++) streak++;
@@ -1774,7 +1781,7 @@
   renderAll();
   initializeLanguages();
   window.App = {
-    state, save, renderCardMeta,
+    state, save, renderCardMeta, textCoverage,
     startTheme: (lemmas) => { state.theme = new Set(lemmas); startStudySession("theme"); }
   };
 })();

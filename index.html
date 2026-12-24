@@ -26,12 +26,12 @@
       window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
     })();
   </script>
-  <script src="tests.js?v=0.8.0" defer></script>
-  <script src="srs.js?v=0.8.0" defer></script>
-  <script src="app.js?v=0.8.0" defer></script>
-  <script src="conj.js?v=0.8.0" defer></script>
-  <script src="ui.js?v=0.8.0" defer></script>
-  <script src="extras.js?v=0.8.0" defer></script>
+  <script src="tests.js?v=0.8.1" defer></script>
+  <script src="srs.js?v=0.8.1" defer></script>
+  <script src="app.js?v=0.8.1" defer></script>
+  <script src="conj.js?v=0.8.1" defer></script>
+  <script src="ui.js?v=0.8.1" defer></script>
+  <script src="extras.js?v=0.8.1" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -56,16 +56,16 @@
     </header>
 
     <nav class="tabs" aria-label="Secciones">
-      <button class="tab active" data-tab="home"><i aria-hidden="true">🏠</i><span>Inicio</span></button>
-      <button class="tab" data-tab="study"><i aria-hidden="true">🎓</i><span>Aprender</span></button>
-      <button class="tab" data-tab="dashboard"><i aria-hidden="true">📈</i><span>Progreso</span></button>
-      <button class="tab" data-tab="words"><i aria-hidden="true">📚</i><span>Vocabulario</span></button>
-      <button class="tab" data-tab="read"><i aria-hidden="true">📖</i><span>Leer</span></button>
-      <button class="tab" data-tab="profile"><i aria-hidden="true">👤</i><span>Perfil</span></button>
+      <button class="tab active" data-tab="home"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#home"/></svg><span>Inicio</span></button>
+      <button class="tab" data-tab="study"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#study"/></svg><span>Aprender</span></button>
+      <button class="tab" data-tab="dashboard"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#dashboard"/></svg><span>Progreso</span></button>
+      <button class="tab" data-tab="words"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#words"/></svg><span>Vocabulario</span></button>
+      <button class="tab" data-tab="read"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#read"/></svg><span>Leer</span></button>
+      <button class="tab" data-tab="profile"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#profile"/></svg><span>Perfil</span></button>
       <button class="tab hidden" data-tab="test">Test inicial</button>
     </nav>
 
-    <section id="overview">
+    <section id="overview" class="hidden">
       <div class="stats">
         <div class="stat"><small>En vocabulario</small><div class="num" id="total">0</div></div>
         <div class="stat"><small>Dominadas</small><div class="num" id="knownN">0</div></div>
@@ -119,11 +119,7 @@
         <button class="btn hidden" id="share">Compartir copia</button></div>
       <h3>Nivel</h3><button class="btn" id="goTest">Hacer el test de nivel</button>
       <details class="options"><summary>Avanzado: usar un diccionario TSV propio</summary><label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label></details>
-      <h3>Ejercicios y voz</h3>
-          <div class="multi" id="modesMulti"></div>
-          <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
-        
-    </section>
+      </section>
 
     <section id="study" class="panel hidden">
       <div id="studyHome">
@@ -150,7 +146,7 @@
         <div class="studybox">
         <div class="muted small" id="studycount">Preparando sesión…</div>
         <div class="studyword" id="cardword">Importa la lista</div>
-        <button class="btn speak hidden" id="speakBtn" aria-label="Escuchar la palabra">🔊 Escuchar</button>
+        <button class="btn speak hidden" id="speakBtn" aria-label="Escuchar la palabra"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#speaker"/></svg>Escuchar</button>
         <div class="muted" id="cardmeta"></div>
         <div id="promptArea"></div>
         <div class="studyanswer" id="feedback" aria-live="polite"></div>
@@ -163,6 +159,10 @@
         </div>
       </div>
       </div>
+      <details class="options" id="studyOptions"><summary>Tipos de ejercicio y voz</summary>
+        <div class="multi" id="modesMulti"></div>
+          <label class="check" data-speakoff><input type="checkbox" id="autoSpeak"> Voz automática</label>
+      </details>
     </section>
 
     <section id="dashboard" class="panel hidden">

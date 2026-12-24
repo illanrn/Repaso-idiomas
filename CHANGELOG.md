@@ -3,6 +3,7 @@
 Formato: MAYOR.MENOR.PARCHE. Menor: funciones nuevas. Parche: arreglos. 1.0.0: primera versión estable para otras personas.
 La numeración anterior a 0.8.0 está reconstruida a partir del historial.
 
+- 0.8.1 (24/12): iconos propios, opciones de ejercicio en Aprender y arreglo del tooltip del mapa.
 - 0.8.0 (24/12): pantalla de inicio, navegación nueva y test por frecuencia.
 - 0.7.0 (24/12): test por fases, pestaña Perfil y ficha editable.
 - 0.6.0: verbos, temas y palabras que se confunden.

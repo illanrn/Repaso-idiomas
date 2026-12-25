@@ -544,7 +544,6 @@
       flag: String(item.flag || "").trim(),
       files: [...new Set(files)],
       locale: String(item.locale || id),
-      expressions: String(item.expressions || "").trim(),
       corrections: String(item.corrections || "").trim()
     };
   }
@@ -597,12 +596,7 @@
         if (!imported.length) {
           throw new Error("El archivo se ha encontrado, pero no contiene filas reconocibles. La cabecera debe incluir lemma, word, mot o term.");
         }
-        if (language.expressions) {
-          try {
-            const extra = await fetch(new URL(language.expressions, document.baseURI).href, { cache: "no-cache" });
-            if (extra.ok) imported.push(...parseDelimitedFile(await extra.text()).map((w) => ({ ...w, id: `x_${normalize(w.lemma)}`, rank: null })));
-          } catch (e) { console.warn("No se pudieron cargar las expresiones:", e); }
-        }
+        imported.forEach((w) => { if (w.pos === "expr") w.rank = null; }); // las expresiones van en el mismo TSV, sin rango
         if (requestToken !== state.loadToken) return;
 
         if (language.corrections) {
@@ -625,7 +619,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.8.1`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.8.2`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1186,7 +1180,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v0.8.1 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v0.8.2 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);

@@ -6,7 +6,6 @@
       "name": "Français",
       "locale": "fr-FR",
       "file": "data/fr.tsv",
-      "expressions": "data/fr-expressions.tsv",
       "corrections": "data/fr-correcciones.tsv",
       "files": [
         "data/fr.tsv"

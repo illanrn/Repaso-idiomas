@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Genera los datos de un idioma desde Wiktionary (kaikki.org) + frecuencias (wordfreq).
+
+  pip install wordfreq simplemma
+  python tools/build_language.py fr      # o de, sv, it
+
+Escribe: data/<id>.tsv (palabras y expresiones) y data/<id>-forms.tsv.
+- Español: glosas del Wikcionario en español. Inglés: glosas del Wiktionary en inglés.
+- Un sustantivo que coincide con una forma verbal (porte, marche) tiene entrada propia.
+- Si ya existe data/<id>.tsv se conservan sus niveles (tu calibración).
+- Las expresiones que ya estaban en el TSV se mantienen tal cual."""
+import argparse, csv, gzip, io, json, os, re, sys, unicodedata, urllib.request
+from wordfreq import top_n_list, word_frequency, zipf_frequency
+import simplemma
+
+NAMES = {"fr": "French", "de": "German", "sv": "Swedish", "it": "Italian"}
+ES_URL = "https://kaikki.org/eswiktionary/raw-wiktextract-data.jsonl.gz"
+EN_URL = "https://kaikki.org/dictionary/{n}/kaikki.org-dictionary-{n}.jsonl"
+FR_URL = "https://kaikki.org/frwiktionary/raw-wiktextract-data.jsonl.gz"
+CACHE = "/tmp/kaikki"
+COLS = ["rank", "lemma", "per_million", "pos", "level", "es", "en", "pronunciation", "definition_fr"]
+CUTS = [(600, "A1"), (1500, "A2"), (3500, "B1"), (7000, "B2"), (14000, "C1"), (10**9, "C2")]
+POS = {"noun": "n", "verb": "v", "adj": "adj", "adv": "adv", "prep": "prep", "conj": "conj", "pron": "pron",
+       "det": "det", "article": "det", "intj": "interj", "num": "num", "particle": "part"}
+GENDER = {"masculine": "nm", "feminine": "nf", "neuter": "nn", "common": "nc"}
+
+def norm(s):
+    return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
+
+def fetch(src):
+    """Devuelve una ruta local; si src es una URL la descarga una sola vez a /tmp."""
+    if not src.startswith("http"): return src
+    os.makedirs(CACHE, exist_ok=True)
+    path = os.path.join(CACHE, ("es-" if "eswiktionary" in src else "fr-" if "frwiktionary" in src else "en-") + src.rsplit("/", 1)[1])
+    if not os.path.exists(path):
+        print(f"Descargando {src} (puede tardar varios minutos)…", file=sys.stderr)
+        req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0 build_language"})
+        with urllib.request.urlopen(req) as r, open(path + ".part", "wb") as out:
+            while chunk := r.read(1 << 20): out.write(chunk)
+        os.replace(path + ".part", path)
+    return path
+
+def entries(src, lang):
+    path = fetch(src)
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            if f'"{lang}"' not in line: continue
+            try: e = json.loads(line)
+            except ValueError: continue
+            if e.get("lang_code") == lang and e.get("word"): yield e
+
+def clean(g):
+    g = re.sub(r"\([^)]*\)|\[[^\]]*\]", "", g)
+    return re.sub(r"\s+", " ", g).strip(" .,;:")
+
+def short(glosses):
+    """1-3 traducciones breves; si solo hay una definición larga, se recorta."""
+    brief = [g for g in glosses if len(g) <= 35]
+    if brief: return "; ".join(dict.fromkeys(g[0].lower() + g[1:] for g in brief[:3]))
+    return (glosses[0][:70].rsplit(" ", 1)[0] + "…") if glosses else ""
+
+def read(src, lang, side, words, formof):
+    for e in entries(src, lang):
+        word, pos = e["word"], e.get("pos", "")
+        if pos == "name" or re.search(r"\d", word): continue
+        glosses = []
+        for s in e.get("senses", []):
+            targets = s.get("form_of") or s.get("alt_of")
+            if targets or "form-of" in s.get("tags", []):
+                if targets and targets[0].get("word"): formof.setdefault(word.lower(), targets[0]["word"].lower())
+                continue
+            g = clean((s.get("glosses") or [""])[-1])
+            if g and not re.match(r"(forma|plural|femenino|participio|primera|segunda|tercera) .*\bde\b", g, re.I): glosses.append(g)
+        if not glosses: continue
+        key = word if word[:1].isupper() and lang == "de" else word.lower()
+        w = words.setdefault(key.lower(), {"word": key, "pos": "", "es": [], "en": [], "ipa": ""})
+        w[side].extend(g for g in glosses if g not in w[side])
+        if not w["pos"]:
+            tags = set(e.get("tags", [])) | {t for s in e.get("senses", []) for t in s.get("tags", [])}
+            p = POS.get(pos, "expr" if " " in word else "")
+            w["pos"] = next((GENDER[t] for t in GENDER if t in tags), p) if p == "n" else p
+        w["ipa"] = w["ipa"] or next((x["ipa"].strip("/[]") for x in e.get("sounds", []) if x.get("ipa")), "")
+
+def load_tsv(path):
+    if not os.path.exists(path): return []
+    return list(csv.DictReader(open(path, encoding="utf-8"), delimiter="\t"))
+
+def save_tsv(path, cols, rows):
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t", lineterminator="\n", extrasaction="ignore")
+        w.writeheader(); w.writerows(rows)
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("lang", choices=NAMES)
+    ap.add_argument("--keep", type=int, default=20000); ap.add_argument("--reset-levels", action="store_true")
+    ap.add_argument("--es-file", default=ES_URL); ap.add_argument("--en-file"); ap.add_argument("--fr-file", default=FR_URL)
+    a = ap.parse_args(); lang = a.lang
+    if not os.path.exists("data/languages.json"): sys.exit("Ejecuta el script desde la raíz del repositorio.")
+    words, formof = {}, {}
+    read(a.es_file, lang, "es", words, formof)
+    read(a.en_file or EN_URL.format(n=NAMES[lang]), lang, "en", words, formof)
+    if not words: sys.exit("No se ha leído ninguna palabra: revisa los ficheros descargados en " + CACHE)
+
+    freq, forms = {}, {}
+    for form in top_n_list(lang, 200000, wordlist="best"):
+        f = word_frequency(form, lang) * 1e6
+        own = form in words and " " not in form
+        base = formof.get(form)
+        if base not in words: base = simplemma.lemmatize(form, lang=lang).lower() if not own else None
+        if base == form or base not in words: base = None
+        if own and base:     # ambigua (porte = sustantivo y forma de porter): se reparte la frecuencia
+            share = 0.3 if f < 200 else 0.03
+            freq[form] = freq.get(form, 0) + f * share; freq[base] = freq.get(base, 0) + f * (1 - share)
+        elif own: freq[form] = freq.get(form, 0) + f
+        elif base: freq[base] = freq.get(base, 0) + f; forms[norm(form)] = norm(base)
+
+    old = {r["lemma"].lower(): r for r in load_tsv(f"data/{lang}.tsv")}
+    rows = []
+    for key in [k for k in sorted(freq, key=lambda k: -freq[k]) if " " not in k][:a.keep]:
+        w, prev = words[key], old.get(key, {})
+        rank = len(rows) + 1
+        level = next(l for limit, l in CUTS if rank <= limit)
+        rows.append({"rank": rank, "lemma": w["word"], "per_million": round(freq[key], 3), "pos": w["pos"],
+                     "level": level if a.reset_levels else prev.get("level") or level,
+                     "es": short(w["es"]), "en": short(w["en"]), "pronunciation": w["ipa"] or prev.get("pronunciation", ""),
+                     "definition_fr": prev.get("definition_fr", "")})
+    if lang == "fr":   # definiciones en francés (Wiktionnaire) para lo que aún no tenga
+        for r in rows: r["definition_fr"] = ""   # las anteriores estaban en inglés
+        missing = {r["lemma"].lower(): r for r in rows}
+        for e in entries(a.fr_file, "fr"):
+            r = missing.get(e["word"].lower())
+            if not r or r["definition_fr"]: continue
+            for sense in e.get("senses", []):
+                if sense.get("form_of") or "form-of" in sense.get("tags", []) or not sense.get("glosses"): continue
+                d = sense["glosses"][-1].strip()
+                r["definition_fr"] = d if len(d) <= 110 else d[:110].rsplit(" ", 1)[0] + "…"
+                break
+
+    keys = {norm(r["lemma"]) for r in rows}
+    with open(f"data/{lang}-forms.tsv", "w", encoding="utf-8", newline="") as fh:
+        fh.writelines(f"{f}\t{l}\n" for f, l in sorted(forms.items()) if l in keys and f != l)
+
+    # Expresiones: van al final del mismo TSV (pos = expr, sin rango). Las que ya estaban no se tocan.
+    exprs = [r for r in old.values() if r.get("pos") == "expr"]
+    seen = {r["lemma"].lower() for r in exprs} | {r["lemma"].lower() for r in rows}
+    found = [k for k, w in words.items() if " " in k and k not in seen and (w["es"] or w["en"])]
+    found.sort(key=lambda k: (not words[k]["es"], -zipf_frequency(k, lang)))
+    for i, k in enumerate(found[:1500]):
+        exprs.append({"lemma": words[k]["word"], "pos": "expr", "level": "A2" if i < 100 else "B1" if i < 400 else "B2" if i < 900 else "C1",
+                      "es": short(words[k]["es"]), "en": short(words[k]["en"])})
+    save_tsv(f"data/{lang}.tsv", COLS, rows + exprs)
+
+    print(f"{len(rows)} palabras ({sum(1 for r in rows if r['es'])} con español) · {len(exprs)} expresiones · {len(forms)} formas", file=sys.stderr)
+
+if __name__ == "__main__": main()

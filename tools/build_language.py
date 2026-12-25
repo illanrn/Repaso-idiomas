@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Genera los datos de un idioma desde Wiktionary (kaikki.org) + frecuencias (wordfreq).
+"""Rebuilds the dictionaries from Wiktionary (kaikki.org) + word frequencies (wordfreq).
 
-  pip install wordfreq simplemma
-  python tools/build_language.py fr      # o de, sv, it
+Workflow: on branch dev, run it, commit data/, open a PR to main.
 
-Escribe: data/<id>.tsv (palabras y expresiones) y data/<id>-forms.tsv.
-- Español: glosas del Wikcionario en español. Inglés: glosas del Wiktionary en inglés.
-- Un sustantivo que coincide con una forma verbal (porte, marche) tiene entrada propia.
-- Si ya existe data/<id>.tsv se conservan sus niveles (tu calibración).
-- Las expresiones que ya estaban en el TSV se mantienen tal cual."""
-import argparse, csv, gzip, io, json, os, re, sys, unicodedata, urllib.request
-from wordfreq import top_n_list, word_frequency, zipf_frequency
-import simplemma
+  python tools/build_language.py          # every language that already has data/<id>.tsv
+  python tools/build_language.py fr de    # only these (fr, de, sv, it)
+
+Installs its own dependencies. Writes data/<id>.tsv (words + expressions) and data/<id>-forms.tsv.
+Existing levels and expressions are kept. Downloads are cached in /tmp, outside the repo."""
+import argparse, csv, gzip, json, os, re, subprocess, sys, unicodedata, urllib.request
+
+try:
+    from wordfreq import top_n_list, word_frequency, zipf_frequency
+    import simplemma
+except ImportError:
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "wordfreq", "simplemma"])
+    from wordfreq import top_n_list, word_frequency, zipf_frequency
+    import simplemma
 
 NAMES = {"fr": "French", "de": "German", "sv": "Swedish", "it": "Italian"}
 ES_URL = "https://kaikki.org/eswiktionary/raw-wiktextract-data.jsonl.gz"
@@ -92,11 +97,17 @@ def save_tsv(path, cols, rows):
         w.writeheader(); w.writerows(rows)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("lang", choices=NAMES)
+    ap = argparse.ArgumentParser(); ap.add_argument("langs", nargs="*", metavar="lang")
     ap.add_argument("--keep", type=int, default=20000); ap.add_argument("--reset-levels", action="store_true")
     ap.add_argument("--es-file", default=ES_URL); ap.add_argument("--en-file"); ap.add_argument("--fr-file", default=FR_URL)
-    a = ap.parse_args(); lang = a.lang
-    if not os.path.exists("data/languages.json"): sys.exit("Ejecuta el script desde la raíz del repositorio.")
+    a = ap.parse_args()
+    if set(a.langs) - set(NAMES): sys.exit("Languages: " + ", ".join(NAMES))
+    os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # works from any folder
+    for lang in a.langs or [l for l in NAMES if os.path.exists(f"data/{l}.tsv")]:
+        print(f"== {lang}", file=sys.stderr)
+        build(lang, a)
+
+def build(lang, a):
     words, formof = {}, {}
     read(a.es_file, lang, "es", words, formof)
     read(a.en_file or EN_URL.format(n=NAMES[lang]), lang, "en", words, formof)
@@ -125,6 +136,9 @@ def main():
                      "level": level if a.reset_levels else prev.get("level") or level,
                      "es": short(w["es"]), "en": short(w["en"]), "pronunciation": w["ipa"] or prev.get("pronunciation", ""),
                      "definition_fr": prev.get("definition_fr", "")})
+    if a.es_file == ES_URL and (len(rows) < 5000 or sum(bool(r["es"]) for r in rows) < 2000):
+        sys.exit("Result suspiciously small (incomplete download?). Nothing written.")
+
     if lang == "fr":   # definiciones en francés (Wiktionnaire) para lo que aún no tenga
         for r in rows: r["definition_fr"] = ""   # las anteriores estaban en inglés
         missing = {r["lemma"].lower(): r for r in rows}

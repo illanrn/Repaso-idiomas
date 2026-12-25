@@ -26,18 +26,21 @@
       window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
     })();
   </script>
-  <script src="tests.js?v=0.8.1" defer></script>
-  <script src="srs.js?v=0.8.1" defer></script>
-  <script src="app.js?v=0.8.1" defer></script>
-  <script src="conj.js?v=0.8.1" defer></script>
-  <script src="ui.js?v=0.8.1" defer></script>
-  <script src="extras.js?v=0.8.1" defer></script>
+  <script src="tests.js?v=0.8.2" defer></script>
+  <script src="srs.js?v=0.8.2" defer></script>
+  <script src="app.js?v=0.8.2" defer></script>
+  <script src="conj.js?v=0.8.2" defer></script>
+  <script src="ui.js?v=0.8.2" defer></script>
+  <script src="extras.js?v=0.8.2" defer></script>
 </head>
 <body>
   <main class="shell">
     <header class="top">
       <div class="brand">
-        <div class="logo" id="languageLogo">FR</div>
+        <label class="logopick" title="Cambiar de idioma">
+          <div class="logo" id="languageLogo">FR</div>
+          <select id="languageSelect" aria-label="Seleccionar idioma" disabled><option value="">Cargando…</option></select>
+        </label>
         <div>
           <h1>Vocabulaire</h1>
           <p id="languageSubtitle">Cargando idiomas…</p>
@@ -45,12 +48,6 @@
       </div>
 
       <div class="actions">
-        <label class="language-picker" for="languageSelect">
-          Idioma
-          <select class="field" id="languageSelect" aria-label="Seleccionar idioma" disabled>
-            <option value="">Cargando…</option>
-          </select>
-        </label>
         
       </div>
     </header>

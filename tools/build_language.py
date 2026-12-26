@@ -44,6 +44,9 @@ def fetch(src):
         req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0 build_language"})
         with urllib.request.urlopen(req) as r, open(path + ".part", "wb") as out:
             while chunk := r.read(1 << 20): out.write(chunk)
+            size = r.headers.get("Content-Length")
+            if size and out.tell() != int(size):   # una descarga cortada no da error por sí sola
+                sys.exit(f"Descarga incompleta ({out.tell()} de {size} bytes). Vuelve a ejecutar el script.")
         os.replace(path + ".part", path)
     return path
 
@@ -181,12 +184,6 @@ def build(lang, a):
                      "level": level if a.reset_levels else prev.get("level") or level,
                      "es": short(w["es"]), "en": short(w["en"]), "pronunciation": w["ipa"] or prev.get("pronunciation", ""),
                      "definition_fr": prev.get("definition_fr", "")})
-    if a.es_file == ES_URL and (len(rows) < 5000 or sum(bool(r["es"]) for r in rows) < 2000):
-        sys.exit("Result suspiciously small (incomplete download?). Nothing written.")
-
-    keys = {norm(r["lemma"]) for r in rows}
-    with open(f"data/{lang}-forms.tsv", "w", encoding="utf-8", newline="") as fh:
-        fh.writelines(f"{f}\t{l}\n" for f, l in sorted(forms.items()) if l in keys and f != l)
 
     # Expresiones: van al final del mismo TSV (pos = expr, sin rango). Las que ya estaban no se tocan.
     exprs = [r for r in old.values() if r.get("pos") == "expr"]
@@ -199,6 +196,14 @@ def build(lang, a):
     # Rellenar el español que falte, en palabras y expresiones.
     add_own_edition(rows + exprs, lang, a.own_file or OWN_URL.format(l=lang))
     add_pivot(rows + exprs, a.es_file)
+    # Se comprueba al final: algunos idiomas tienen poco español directo y lo ganan en los pasos de relleno.
+    with_es = sum(bool(r["es"]) for r in rows)
+    if a.es_file == ES_URL and (len(rows) < 5000 or with_es < 2000):
+        sys.exit(f"Resultado sospechosamente pequeño: {len(rows)} palabras, {with_es} con español. No se ha escrito el diccionario.")
+    keys = {norm(r["lemma"]) for r in rows}
+    with open(f"data/{lang}-forms.tsv", "w", encoding="utf-8", newline="") as fh:
+        fh.writelines(f"{f}\t{l}\n" for f, l in sorted(forms.items()) if l in keys and f != l)
+
     save_tsv(f"data/{lang}.tsv", COLS, rows + exprs)
 
     print(f"{len(rows)} palabras ({sum(1 for r in rows if r['es'])} con español) · {len(exprs)} expresiones · {sum(1 for r in rows[:3500] if r["es"])} de las 3500 más frecuentes con español · {len(forms)} formas", file=sys.stderr)

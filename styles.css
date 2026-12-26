@@ -531,3 +531,10 @@ html[data-lang="fr"] .logo { background: linear-gradient(90deg, #0055a4 33.3%, #
 html[data-lang="it"] .logo { background: linear-gradient(90deg, #009246 33.3%, #fff 33.3% 66.6%, #ce2b37 66.6%); }
 html[data-lang="de"] .logo { background: linear-gradient(180deg, #000 33.3%, #dd0000 33.3% 66.6%, #ffce00 66.6%); }
 html[data-lang="sv"] .logo { background: linear-gradient(90deg, transparent 30%, #fecc02 30% 45%, transparent 45%), linear-gradient(180deg, #006aa7 42%, #fecc02 42% 58%, #006aa7 58%); }
+
+.forecast { margin-top: 14px; text-align: center; }
+.forecast p { margin: 0 0 8px; font-weight: 600; }
+.forecast > div { display: flex; gap: 6px; align-items: flex-end; }
+.forecast span { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.forecast i { display: block; width: 100%; border-radius: 4px; background: var(--blue); }
+.dictsize { text-align: center; margin-top: 12px; }

@@ -3,6 +3,7 @@
 Formato: MAYOR.MENOR.PARCHE. Menor: funciones nuevas. Parche: arreglos. 1.0.0: primera versión estable para otras personas.
 La numeración anterior a 0.8.0 está reconstruida a partir del historial.
 
+- 0.8.3: más traducciones al español, fuera letras sueltas, repasos por día y tamaño del diccionario en el inicio.
 - 0.8.2 (25/12): un solo diccionario (expresiones dentro), un solo script (tools/build_language.py) y selector de idioma en la bandera.
 - 0.8.1 (24/12): iconos propios, opciones de ejercicio en Aprender y arreglo del tooltip del mapa.
 - 0.8.0 (24/12): pantalla de inicio, navegación nueva y test por frecuencia.

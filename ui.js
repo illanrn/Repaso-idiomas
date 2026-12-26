@@ -15,6 +15,16 @@
     let streak = 0;
     for (let k = log[key(Date.now())] ? 0 : 1; log[key(Date.now() - k * DAY)]; k++) streak++;
     const week = Array.from({ length: 7 }, (_, i) => Date.now() - (6 - i) * DAY);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const pending = state.words.filter((w) => w.reps && (w.status === "learning" || w.status === "known"));
+    const next = Array.from({ length: 7 }, (_, i) => {
+      const from = i ? today.getTime() + i * DAY : -Infinity, to = today.getTime() + (i + 1) * DAY;
+      return { day: i ? "DLMXJVS"[new Date(today.getTime() + i * DAY).getDay()] : "Hoy", n: pending.filter((w) => w.due >= from && w.due < to).length };
+    });
+    const max = Math.max(1, ...next.map((d) => d.n));
+    const forecast = history ? `<div class="forecast"><p>Repasos por día</p><div>${next.map((d) => `<span><b>${d.n}</b><i style="height:${Math.round((d.n / max) * 48) + 2}px"></i>${d.day}</span>`).join("")}</div></div>` : "";
+    const exprs = state.words.filter((w) => w.pos === "expr").length;
+    const size = `<p class="muted small dictsize">Diccionario: ${(state.words.length - exprs).toLocaleString("es-ES")} palabras · ${exprs.toLocaleString("es-ES")} expresiones · ${state.words.filter((w) => w.es).length.toLocaleString("es-ES")} con español</p>`;
     $("home").innerHTML = `<div class="hero">
         <div class="big"><svg class="ico flame" aria-hidden="true"><use href="assets/icons.svg#flame"/></svg> ${streak}</div><p>${streak === 1 ? "día seguido" : "días seguidos"}</p>
         <div class="week">${week.map((t) => `<span class="${log[key(t)] ? "on" : ""}">${"DLMXJVS"[new Date(t).getDay()]}</span>`).join("")}</div>
@@ -24,7 +34,7 @@
       ${history ? "" : '<button class="btn" data-go="test">¿Ya sabes algo? Haz el test de nivel</button>'}
       <div class="figures"><div><b>${known.toLocaleString("es-ES")}</b><span>palabras conocidas</span></div>
         <div><b>${words.filter((w) => w.status === "learning").length}</b><span>aprendiendo</span></div>
-        <div><b>${window.App.textCoverage().toFixed(0)} %</b><span>de un texto medio</span></div></div>`;
+        <div><b>${window.App.textCoverage().toFixed(0)} %</b><span>de un texto medio</span></div></div>${forecast}${size}`;
     $("home").querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => go(b.dataset.go); });
   }
   function go(what) {

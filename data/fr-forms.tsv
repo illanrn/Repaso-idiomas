@@ -2166,6 +2166,7 @@ ancestrale	ancestral
 ancestrales	ancestral
 ancestraux	ancestral
 ancetres	ancetre
+anches	anche
 ancienne	ancien
 anciennes	ancien
 ancrages	ancrage
@@ -4477,6 +4478,7 @@ barbera	barber
 barbes	barbe
 barbeuc	barbecue
 barbiers	barbier
+barbouzes	barbouze
 barbues	barbu
 barbus	barbu
 barcelonaise	barcelonais
@@ -6283,6 +6285,7 @@ caramels	caramel
 carapaces	carapace
 carats	carat
 caravanes	caravane
+caravelles	caravelle
 carbonatee	carbonate
 carbonatees	carbonate
 carbonates	carbonate
@@ -10839,7 +10842,6 @@ d'mon	son
 d'neuf	neuf
 d'probleme	probleme
 d'quoi	quoi
-d'r	r
 d's	avoir
 d'se	se
 d'suite	suite
@@ -13913,6 +13915,8 @@ dissociees	dissocie
 dissocient	dissocier
 dissocies	dissocie
 dissolutions	dissolution
+dissolvante	dissolvant
+dissolvants	dissolvant
 dissolve	dissoudre
 dissolvent	dissoudre
 dissonances	dissonance
@@ -15598,6 +15602,7 @@ emmerdeuses	emmerdeur
 emmerdez	emmerder
 emois	emoi
 emojis	emoji
+emoluments	emolument
 emotifs	emotif
 emotionnelle	emotionnel
 emotionnelles	emotionnel
@@ -20674,6 +20679,7 @@ gestionnaires	gestionnaire
 gestions	gestion
 gestuels	gestuel
 geu	gesir
+geysers	geyser
 ghaneenne	ghaneen
 ghaneennes	ghaneen
 ghaneens	ghaneen
@@ -23163,6 +23169,9 @@ inhibent	inhiber
 inhibiteurs	inhibiteur
 inhibitions	inhibition
 inhibitrice	inhibiteur
+inhospitaliere	inhospitalier
+inhospitalieres	inhospitalier
+inhospitaliers	inhospitalier
 inhuma	inhumer
 inhumaine	inhumain
 inhumaines	inhumain
@@ -24812,7 +24821,6 @@ l'gros	gros
 l'm	metre
 l'monde	monde
 l'nord	nord
-l'r	r
 l's	avoir
 l'sais	savoir
 l'savoir	savoir
@@ -26992,6 +27000,7 @@ messagers	messager
 messages	message
 messeigneurs	monseigneur
 messes	messe
+messianiques	messianique
 messies	messie
 messieurs	monsieur
 messine	messin
@@ -27634,6 +27643,9 @@ moratoires	moratoire
 moraux	moral
 morbides	morbide
 morceaux	morceau
+morcele	morceler
+morcelees	morceler
+morcelle	morceler
 mord	mordre
 mordaient	mordre
 mordais	mordre
@@ -27659,6 +27671,8 @@ mordues	mordu
 mordus	mordu
 mores	more
 morfle	morfler
+morfond	morfondre
+morfondait	morfondre
 morgues	morgue
 moribonde	moribond
 moribondes	moribond
@@ -28275,6 +28289,9 @@ nettoyez	nettoyer
 nettoyons	nettoyer
 neufs	neuf
 neuneus	neuneu
+neurale	neural
+neurales	neural
+neuraux	neural
 neurochirurgiens	neurochirurgien
 neurologiques	neurologique
 neurologues	neurologue
@@ -29878,6 +29895,8 @@ paroissiaux	paroissial
 paroissienne	paroissien
 paroissiennes	paroissien
 paroissiens	paroissien
+paroliere	parolier
+paroliers	parolier
 paroxysmes	paroxysme
 parpaings	parpaing
 parque	parquer
@@ -33424,6 +33443,7 @@ publiaient	publier
 publiais	publier
 publiait	publier
 publications	publication
+publicistes	publiciste
 publicitaires	publicitaire
 publicites	publicite
 publics	public
@@ -33708,6 +33728,7 @@ quinta	quinter
 quintas	quinter
 quintaux	quintal
 quintes	quinte
+quintuples	quintuple
 quinzaines	quinzaine
 quiproquos	quiproquo
 quis	querir
@@ -34440,7 +34461,6 @@ razzias	razzia
 rb	rebond
 rdc	rez-de-chaussee
 rdv	rendez-vous
-re	r
 reacs	reac
 reacteurs	reacteur
 reactifs	reactif
@@ -37513,6 +37533,9 @@ retiennes	retenir
 retiens	retenir
 retient	retenir
 retines	retine
+retinienne	retinien
+retiniennes	retinien
+retiniens	retinien
 retinrent	retenir
 retins	retenir
 retint	retenir
@@ -38451,6 +38474,7 @@ ruissellements	ruissellement
 ruissellent	ruisseler
 rumeurs	rumeur
 ruminait	ruminer
+ruminants	ruminant
 rumine	ruminer
 ruminent	ruminer
 runes	rune
@@ -39180,6 +39204,7 @@ seduite	seduire
 seduites	seduire
 segments	segment
 segregations	segregation
+seiches	seiche
 seigneuriale	seigneurial
 seigneuriales	seigneurial
 seigneuriaux	seigneurial
@@ -40499,6 +40524,7 @@ squattee	squatter
 squattent	squatter
 squatters	squatter
 squattes	squatter
+squatteurs	squatteur
 squelettes	squelette
 squelettiques	squelettique
 sr	sieur
@@ -42544,6 +42570,7 @@ tournons	tourner
 tournoyait	tournoyer
 tournures	tournure
 tours	tour
+tourtereaux	tourtereau
 tourterelles	tourterelle
 tourtes	tourte
 tousjours	toujours
@@ -42803,6 +42830,7 @@ transgressees	transgresser
 transgressent	transgresser
 transgressez	transgresser
 transgressions	transgresser
+transhumances	transhumance
 transige	transiger
 transigent	transiger
 transistors	transistor

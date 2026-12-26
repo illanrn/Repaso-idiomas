@@ -121,6 +121,24 @@ def add_own_edition(rows, lang, src):
             d = defs.get(key, "")
             row["definition_fr"] = d if len(d) <= 110 else d[:110].rsplit(" ", 1)[0] + "…"
 
+def add_pivot(rows, es_src):
+    """Último recurso: traduce vía inglés (palabra -> glosa inglesa -> español), exigiendo la misma categoría."""
+    english = {}
+    for e in entries(es_src, "en"):
+        for sense in e.get("senses", []):
+            g = clean((sense.get("glosses") or [""])[-1])
+            if g and len(g) <= 30 and not sense.get("form_of") and "form-of" not in sense.get("tags", []):
+                english.setdefault((e["word"].lower(), POS.get(e.get("pos", ""), "")), g[0].lower() + g[1:])
+                break
+    n = 0
+    for row in rows:
+        if row["es"]: continue
+        pos = "n" if row["pos"] in GENDER.values() else row["pos"]
+        for gloss in re.split(r"[;,]", row["en"]):
+            key = re.sub(r"^(to|a|an|the) ", "", gloss.strip().lower())
+            if (key, pos) in english: row["es"] = english[(key, pos)]; n += 1; break
+    print(f"{n} traducidas vía inglés", file=sys.stderr)
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("langs", nargs="*", metavar="lang")
     ap.add_argument("--keep", type=int, default=20000); ap.add_argument("--reset-levels", action="store_true")
@@ -165,6 +183,7 @@ def build(lang, a):
         sys.exit("Result suspiciously small (incomplete download?). Nothing written.")
 
     add_own_edition(rows, lang, a.own_file or OWN_URL.format(l=lang))
+    add_pivot(rows, a.es_file)
 
     keys = {norm(r["lemma"]) for r in rows}
     with open(f"data/{lang}-forms.tsv", "w", encoding="utf-8", newline="") as fh:

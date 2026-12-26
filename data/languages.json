@@ -41,6 +41,16 @@
         "data/it.tsv"
       ],
       "flag": "🇮🇹"
+    },
+    {
+      "id": "pt",
+      "name": "Português",
+      "locale": "pt-PT",
+      "file": "data/pt.tsv",
+      "files": [
+        "data/pt.tsv"
+      ],
+      "flag": "🇵🇹"
     }
   ]
 }

@@ -26,12 +26,12 @@
       window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
     })();
   </script>
-  <script src="tests.js?v=0.8.3" defer></script>
-  <script src="srs.js?v=0.8.3" defer></script>
-  <script src="app.js?v=0.8.3" defer></script>
-  <script src="conj.js?v=0.8.3" defer></script>
-  <script src="ui.js?v=0.8.3" defer></script>
-  <script src="extras.js?v=0.8.3" defer></script>
+  <script src="tests.js?v=0.9.0" defer></script>
+  <script src="srs.js?v=0.9.0" defer></script>
+  <script src="app.js?v=0.9.0" defer></script>
+  <script src="conj.js?v=0.9.0" defer></script>
+  <script src="ui.js?v=0.9.0" defer></script>
+  <script src="extras.js?v=0.9.0" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -98,7 +98,10 @@
       </div>
 
       <p class="scrollhint">Desliza la tabla hacia la izquierda para ver «Estado» y «Ficha» →</p>
-        <div id="tablearea"><div class="empty">Cargando vocabulario publicado…</div></div>
+        <div id="bulkBar" class="extras-row hidden"><b id="bulkCount"></b>
+        <select class="field" id="bulkStatus" aria-label="Cambiar estado"><option value="">Cambiar a…</option><option value="new">Nueva</option><option value="learning">Aprendiendo</option><option value="known">Conocida</option><option value="mastered">Dominada</option><option value="ignored">Omitida</option></select>
+        <button class="btn" id="bulkAll">Seleccionar todo lo filtrado</button><button class="btn" id="bulkClear">Quitar selección</button></div>
+      <div id="tablearea"><div class="empty">Cargando vocabulario publicado…</div></div>
       <div class="pagination hidden" id="pagination">
         <span id="pageinfo"></span>
         <div><button class="btn" id="prev">Anterior</button> <button class="btn" id="next">Siguiente</button></div>
@@ -114,6 +117,7 @@
         <label class="btn" for="backup">Restaurar copia<input class="file" id="backup" type="file" accept=".json,.txt"></label>
         <button class="btn" id="export">Exportar copia completa</button>
         <button class="btn hidden" id="share">Compartir copia</button></div>
+      <h3>Sesión</h3><label>Palabras por tanda <select class="field" id="sessionSize"><option>10</option><option>20</option><option>30</option><option>50</option></select></label>
       <h3>Nivel</h3><button class="btn" id="goTest">Hacer el test de nivel</button>
       <details class="options"><summary>Avanzado: usar un diccionario TSV propio</summary><label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label></details>
       </section>

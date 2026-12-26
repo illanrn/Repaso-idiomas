@@ -21,7 +21,9 @@ except ImportError:
 NAMES = {"fr": "French", "de": "German", "sv": "Swedish", "it": "Italian"}
 ES_URL = "https://kaikki.org/eswiktionary/raw-wiktextract-data.jsonl.gz"
 EN_URL = "https://kaikki.org/dictionary/{n}/kaikki.org-dictionary-{n}.jsonl"
-FR_URL = "https://kaikki.org/frwiktionary/raw-wiktextract-data.jsonl.gz"
+OWN_URL = "https://kaikki.org/{l}wiktionary/raw-wiktextract-data.jsonl.gz"
+# Palabras de una sola letra que sí existen; el resto son entradas de letras del alfabeto.
+ONE_LETTER = {"fr": "àyô", "pt": "aoeé", "it": "aeèio", "sv": "iåö", "ca": "aio", "ro": "oa", "da": "iå", "nl": "u", "pl": "iaozwu", "cs": "aiosuvkz"}
 CACHE = "/tmp/kaikki"
 COLS = ["rank", "lemma", "per_million", "pos", "level", "es", "en", "pronunciation", "definition_fr"]
 CUTS = [(600, "A1"), (1500, "A2"), (3500, "B1"), (7000, "B2"), (14000, "C1"), (10**9, "C2")]
@@ -36,7 +38,7 @@ def fetch(src):
     """Devuelve una ruta local; si src es una URL la descarga una sola vez a /tmp."""
     if not src.startswith("http"): return src
     os.makedirs(CACHE, exist_ok=True)
-    path = os.path.join(CACHE, ("es-" if "eswiktionary" in src else "fr-" if "frwiktionary" in src else "en-") + src.rsplit("/", 1)[1])
+    path = os.path.join(CACHE, src.split("/")[3] + "-" + src.rsplit("/", 1)[1])
     if not os.path.exists(path):
         print(f"Descargando {src} (puede tardar varios minutos)…", file=sys.stderr)
         req = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0 build_language"})
@@ -96,10 +98,33 @@ def save_tsv(path, cols, rows):
         w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t", lineterminator="\n", extrasaction="ignore")
         w.writeheader(); w.writerows(rows)
 
+def add_own_edition(rows, lang, src):
+    """Del Wiktionary del propio idioma: traducciones al español que falten y (francés) definiciones."""
+    by_word = {r["lemma"].lower(): r for r in rows}
+    found, defs = {}, {}
+    try:
+        for e in entries(src, lang):
+            key = e["word"].lower()
+            if key not in by_word: continue
+            for block in [e, *e.get("senses", [])]:
+                for t in block.get("translations", []):
+                    if (t.get("lang_code") or t.get("code")) == "es" and t.get("word"):
+                        found.setdefault(key, {})[t["word"].strip()] = 1
+            for sense in e.get("senses", []):
+                if key in defs or sense.get("form_of") or "form-of" in sense.get("tags", []) or not sense.get("glosses"): continue
+                defs[key] = sense["glosses"][-1].strip()
+    except OSError as err:
+        print(f"Sin Wiktionary propio de «{lang}» ({err}); sigo sin él.", file=sys.stderr)
+    for key, row in by_word.items():
+        if not row["es"] and key in found: row["es"] = "; ".join(list(found[key])[:3])
+        if lang == "fr":
+            d = defs.get(key, "")
+            row["definition_fr"] = d if len(d) <= 110 else d[:110].rsplit(" ", 1)[0] + "…"
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("langs", nargs="*", metavar="lang")
     ap.add_argument("--keep", type=int, default=20000); ap.add_argument("--reset-levels", action="store_true")
-    ap.add_argument("--es-file", default=ES_URL); ap.add_argument("--en-file"); ap.add_argument("--fr-file", default=FR_URL)
+    ap.add_argument("--es-file", default=ES_URL); ap.add_argument("--en-file"); ap.add_argument("--own-file")
     a = ap.parse_args()
     if set(a.langs) - set(NAMES): sys.exit("Languages: " + ", ".join(NAMES))
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # works from any folder
@@ -128,7 +153,7 @@ def build(lang, a):
 
     old = {r["lemma"].lower(): r for r in load_tsv(f"data/{lang}.tsv")}
     rows = []
-    for key in [k for k in sorted(freq, key=lambda k: -freq[k]) if " " not in k][:a.keep]:
+    for key in [k for k in sorted(freq, key=lambda k: -freq[k]) if " " not in k and (len(k) > 1 and any(c.isalpha() for c in k) or k in ONE_LETTER.get(lang, ""))][:a.keep]:
         w, prev = words[key], old.get(key, {})
         rank = len(rows) + 1
         level = next(l for limit, l in CUTS if rank <= limit)
@@ -139,17 +164,7 @@ def build(lang, a):
     if a.es_file == ES_URL and (len(rows) < 5000 or sum(bool(r["es"]) for r in rows) < 2000):
         sys.exit("Result suspiciously small (incomplete download?). Nothing written.")
 
-    if lang == "fr":   # definiciones en francés (Wiktionnaire) para lo que aún no tenga
-        for r in rows: r["definition_fr"] = ""   # las anteriores estaban en inglés
-        missing = {r["lemma"].lower(): r for r in rows}
-        for e in entries(a.fr_file, "fr"):
-            r = missing.get(e["word"].lower())
-            if not r or r["definition_fr"]: continue
-            for sense in e.get("senses", []):
-                if sense.get("form_of") or "form-of" in sense.get("tags", []) or not sense.get("glosses"): continue
-                d = sense["glosses"][-1].strip()
-                r["definition_fr"] = d if len(d) <= 110 else d[:110].rsplit(" ", 1)[0] + "…"
-                break
+    add_own_edition(rows, lang, a.own_file or OWN_URL.format(l=lang))
 
     keys = {norm(r["lemma"]) for r in rows}
     with open(f"data/{lang}-forms.tsv", "w", encoding="utf-8", newline="") as fh:
@@ -165,6 +180,6 @@ def build(lang, a):
                       "es": short(words[k]["es"]), "en": short(words[k]["en"])})
     save_tsv(f"data/{lang}.tsv", COLS, rows + exprs)
 
-    print(f"{len(rows)} palabras ({sum(1 for r in rows if r['es'])} con español) · {len(exprs)} expresiones · {len(forms)} formas", file=sys.stderr)
+    print(f"{len(rows)} palabras ({sum(1 for r in rows if r['es'])} con español) · {len(exprs)} expresiones · {sum(1 for r in rows[:3500] if r["es"])} de las 3500 más frecuentes con español · {len(forms)} formas", file=sys.stderr)
 
 if __name__ == "__main__": main()

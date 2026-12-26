@@ -21,19 +21,19 @@
   }
 
   // mode: "class" (repaso y pocas nuevas) o "discover" (mezcla, sin límite de nuevas)
-  function buildQueue(words, { mode, now, seen, random = Math.random }) {
+  function buildQueue(words, { mode, now, seen, size = SIZE, random = Math.random }) {
     const fresh = words.filter((w) => !seen.has(w.id));
     const reviewable = fresh.filter((w) => w.status === "learning" || (w.status === "known" && w.due && w.due <= now));
     const unseen = fresh.filter((w) => w.status === "new");
-    let nNew = 12;
+    let nNew = Math.round(size * 0.6);
     if (mode === "class") {
       // De 6 nuevas (vas sobrado) a 2 (mucho por afianzar).
       const learning = words.filter((w) => w.status === "learning");
       const load = learning.reduce((sum, w) => sum + weakness(w), 0);
-      nNew = Math.round(6 - 4 * Math.min(1, load / 12));
+      nNew = Math.max(1, Math.round((6 - 4 * Math.min(1, load / 12)) * size / SIZE));
     }
-    const queue = draw(reviewable, SIZE - nNew, now, random);
-    const added = newWords(unseen, mode === "class" ? nNew : SIZE - queue.length);
+    const queue = draw(reviewable, size - nNew, now, random);
+    const added = newWords(unseen, mode === "class" ? nNew : size - queue.length);
     const step = Math.max(1, Math.floor(queue.length / (added.length || 1)));
     added.forEach((w, i) => queue.splice(Math.min(queue.length, i * (step + 1) + 1), 0, w));
     return queue;

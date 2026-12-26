@@ -8,7 +8,7 @@
     if (!state?.words.length) return;
     const words = state.words.filter((w) => w.status !== "ignored" && w.pos !== "expr");
     const history = words.some((w) => w.reps || w.status !== "new");
-    const due = state.words.filter((w) => w.reps && (w.status === "learning" || w.status === "known") && w.due <= Date.now()).length;
+    const due = window.App.dueWords().length, batch = Math.min(due, window.App.sessionSize());
     const known = words.filter((w) => w.status === "known" || w.status === "mastered").length;
     let log = {};
     try { log = JSON.parse(localStorage.getItem(`vocab.log.${state.language.id}`)) || {}; } catch (e) { /* sin registro */ }
@@ -19,7 +19,7 @@
     const pending = state.words.filter((w) => w.reps && (w.status === "learning" || w.status === "known"));
     const next = Array.from({ length: 7 }, (_, i) => {
       const from = i ? today.getTime() + i * DAY : -Infinity, to = today.getTime() + (i + 1) * DAY;
-      return { day: i ? "DLMXJVS"[new Date(today.getTime() + i * DAY).getDay()] : "Hoy", n: pending.filter((w) => w.due >= from && w.due < to).length };
+      return i === 0 ? { day: "Hoy", n: due } : { day: i ? "DLMXJVS"[new Date(today.getTime() + i * DAY).getDay()] : "Hoy", n: pending.filter((w) => w.due >= from && w.due < to).length };
     });
     const max = Math.max(1, ...next.map((d) => d.n));
     const forecast = history ? `<div class="forecast"><p>Repasos por día</p><div>${next.map((d) => `<span><b>${d.n}</b><i style="height:${Math.round((d.n / max) * 48) + 2}px"></i>${d.day}</span>`).join("")}</div></div>` : "";
@@ -30,7 +30,8 @@
         <div class="week">${week.map((t) => `<span class="${log[key(t)] ? "on" : ""}">${"DLMXJVS"[new Date(t).getDay()]}</span>`).join("")}</div>
         <p class="muted">${week.filter((t) => log[key(t)]).length} de los últimos 7 días</p>
       </div>
-      <button class="cta" data-go="class">${due ? `Repasar <b>${due}</b>` : "Empezar una clase"}</button>
+      <button class="cta" data-go="${due ? "review" : "class"}">${due ? `Repasar <b>${batch}</b>` : "Empezar una clase"}</button>
+      ${due > batch ? `<p class="muted">Hoy tocan ${due}; esta tanda son ${batch}.</p>` : ""}
       ${history ? "" : '<button class="btn" data-go="test">¿Ya sabes algo? Haz el test de nivel</button>'}
       <div class="figures"><div><b>${known.toLocaleString("es-ES")}</b><span>palabras conocidas</span></div>
         <div><b>${words.filter((w) => w.status === "learning").length}</b><span>aprendiendo</span></div>
@@ -39,8 +40,10 @@
   }
   function go(what) {
     document.querySelector(`[data-tab="${what === "test" ? "test" : "study"}"]`).click();
-    if (what === "class") document.querySelector('[data-start="class"]').click();
+    if (what !== "test") window.App.start(what);
   }
+  $("sessionSize").value = localStorage.getItem("vocab.size") || "20";
+  $("sessionSize").onchange = (e) => localStorage.setItem("vocab.size", e.target.value);
   $("goTest").onclick = () => go("test");
   if (navigator.canShare?.({ files: [new File(["x"], "x.txt", { type: "text/plain" })] })) $("share").classList.remove("hidden");
   $("share").onclick = () => { window.App.state.shareNext = true; $("export").click(); };

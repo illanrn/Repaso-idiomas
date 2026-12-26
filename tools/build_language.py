@@ -4,7 +4,7 @@
 Workflow: on branch dev, run it, commit data/, open a PR to main.
 
   python tools/build_language.py          # every language that already has data/<id>.tsv
-  python tools/build_language.py fr de    # only these (fr, de, sv, it)
+  python tools/build_language.py fr de    # only these (fr, de, sv, it, pt)
 
 Installs its own dependencies. Writes data/<id>.tsv (words + expressions) and data/<id>-forms.tsv.
 Existing levels and expressions are kept. Downloads are cached in /tmp, outside the repo."""
@@ -18,7 +18,7 @@ except ImportError:
     from wordfreq import top_n_list, word_frequency, zipf_frequency
     import simplemma
 
-NAMES = {"fr": "French", "de": "German", "sv": "Swedish", "it": "Italian"}
+NAMES = {"fr": "French", "de": "German", "sv": "Swedish", "it": "Italian", "pt": "Portuguese"}
 ES_URL = "https://kaikki.org/eswiktionary/raw-wiktextract-data.jsonl.gz"
 EN_URL = "https://kaikki.org/dictionary/{n}/kaikki.org-dictionary-{n}.jsonl"
 OWN_URL = "https://kaikki.org/{l}wiktionary/raw-wiktextract-data.jsonl.gz"
@@ -70,7 +70,7 @@ def short(glosses):
 def read(src, lang, side, words, formof):
     for e in entries(src, lang):
         word, pos = e["word"], e.get("pos", "")
-        if pos == "name" or re.search(r"\d", word): continue
+        if pos == "name" or re.search(r"\d", word) or (" " in word and lang != "de" and word != word.lower()): continue
         glosses = []
         for s in e.get("senses", []):
             targets = s.get("form_of") or s.get("alt_of")
@@ -136,7 +136,9 @@ def add_pivot(rows, es_src):
         pos = "n" if row["pos"] in GENDER.values() else row["pos"]
         for gloss in re.split(r"[;,]", row["en"]):
             key = re.sub(r"^(to|a|an|the) ", "", gloss.strip().lower())
-            if (key, pos) in english: row["es"] = english[(key, pos)]; n += 1; break
+            tries = ("", "v", "adv", "interj", "adj", "prep", "conj") if pos == "expr" else (pos,)
+            hit = next((english[(k, p)] for p in tries for k in (key, gloss.strip().lower()) if (k, p) in english), "")
+            if hit: row["es"] = hit; n += 1; break
     print(f"{n} traducidas vía inglés", file=sys.stderr)
 
 def main():
@@ -182,9 +184,6 @@ def build(lang, a):
     if a.es_file == ES_URL and (len(rows) < 5000 or sum(bool(r["es"]) for r in rows) < 2000):
         sys.exit("Result suspiciously small (incomplete download?). Nothing written.")
 
-    add_own_edition(rows, lang, a.own_file or OWN_URL.format(l=lang))
-    add_pivot(rows, a.es_file)
-
     keys = {norm(r["lemma"]) for r in rows}
     with open(f"data/{lang}-forms.tsv", "w", encoding="utf-8", newline="") as fh:
         fh.writelines(f"{f}\t{l}\n" for f, l in sorted(forms.items()) if l in keys and f != l)
@@ -192,11 +191,14 @@ def build(lang, a):
     # Expresiones: van al final del mismo TSV (pos = expr, sin rango). Las que ya estaban no se tocan.
     exprs = [r for r in old.values() if r.get("pos") == "expr"]
     seen = {r["lemma"].lower() for r in exprs} | {r["lemma"].lower() for r in rows}
-    found = [k for k, w in words.items() if " " in k and k not in seen and (w["es"] or w["en"])]
+    found = [k for k, w in words.items() if " " in k and k not in seen and w["es"] and w["pos"] not in ("n", "nm", "nf", "nn", "nc")]
     found.sort(key=lambda k: (not words[k]["es"], -zipf_frequency(k, lang)))
     for i, k in enumerate(found[:1500]):
         exprs.append({"lemma": words[k]["word"], "pos": "expr", "level": "A2" if i < 100 else "B1" if i < 400 else "B2" if i < 900 else "C1",
                       "es": short(words[k]["es"]), "en": short(words[k]["en"])})
+    # Rellenar el español que falte, en palabras y expresiones.
+    add_own_edition(rows + exprs, lang, a.own_file or OWN_URL.format(l=lang))
+    add_pivot(rows + exprs, a.es_file)
     save_tsv(f"data/{lang}.tsv", COLS, rows + exprs)
 
     print(f"{len(rows)} palabras ({sum(1 for r in rows if r['es'])} con español) · {len(exprs)} expresiones · {sum(1 for r in rows[:3500] if r["es"])} de las 3500 más frecuentes con español · {len(forms)} formas", file=sys.stderr)

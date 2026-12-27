@@ -8,7 +8,7 @@
     if (!state?.words.length) return;
     const words = state.words.filter((w) => w.status !== "ignored" && w.pos !== "expr");
     const history = words.some((w) => w.reps || w.status !== "new");
-    const due = window.App.dueWords().length, batch = Math.min(due, window.App.sessionSize());
+    const due = window.App.dueWords().length, batch = Math.min(due, window.App.REVIEW_MAX);
     const known = words.filter((w) => w.status === "known" || w.status === "mastered").length;
     let log = {};
     try { log = JSON.parse(localStorage.getItem(`vocab.log.${state.language.id}`)) || {}; } catch (e) { /* sin registro */ }

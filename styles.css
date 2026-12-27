@@ -538,3 +538,12 @@ html[data-lang="sv"] .logo { background: linear-gradient(90deg, transparent 30%,
 .forecast span { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
 .forecast i { display: block; width: 100%; border-radius: 4px; background: var(--blue); }
 .dictsize { text-align: center; margin-top: 12px; }
+
+.covchart { width: 100%; max-width: 560px; display: block; margin-inline: auto; }
+.covchart text { font-size: 10px; fill: var(--muted); }
+.covchart .grid { stroke: var(--line); }
+.covchart .curve { fill: none; stroke: var(--blue); stroke-width: 2.5; }
+.covchart circle.me { fill: #f59e0b; stroke: var(--panel); stroke-width: 2; }
+.covchart text.me { fill: var(--ink); font-weight: 700; }
+html[data-lang="pt"] { --blue: #166534; }
+html[data-lang="pt"] .logo { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30' preserveAspectRatio='none'%3E%3Cpath fill='%23da291c' d='M0 0h30v30H0z'/%3E%3Cpath fill='%23046a38' d='M0 0h12v30H0z'/%3E%3Ccircle cx='12' cy='15' r='6' fill='%23ffe900'/%3E%3Cpath fill='%23fff' stroke='%23da291c' stroke-width='1.5' d='M9 12h6v4a3 3 0 0 1-6 0z'/%3E%3C/svg%3E") center / cover; }

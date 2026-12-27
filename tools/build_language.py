@@ -31,6 +31,10 @@ POS = {"noun": "n", "verb": "v", "adj": "adj", "adv": "adv", "prep": "prep", "co
        "det": "det", "article": "det", "intj": "interj", "num": "num", "particle": "part"}
 GENDER = {"masculine": "nm", "feminine": "nf", "neuter": "nn", "common": "nc"}
 
+CHECK_FR = ["faire du mal", "faire du bien", "faire attention", "faire partie", "faire semblant", "faire la queue", "avoir besoin de",
+            "avoir envie de", "avoir lieu", "avoir peur", "avoir l'air", "en avoir marre", "en train de", "tout de suite", "tout à coup",
+            "se rendre compte", "quand même", "du coup", "il y a", "à peu près", "d'ailleurs", "au fur et à mesure", "tant pis", "ça marche"]
+
 def norm(s):
     return "".join(c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn")
 
@@ -188,9 +192,9 @@ def build(lang, a):
     # Expresiones: van al final del mismo TSV (pos = expr, sin rango). Las que ya estaban no se tocan.
     exprs = [r for r in old.values() if r.get("pos") == "expr"]
     seen = {r["lemma"].lower() for r in exprs} | {r["lemma"].lower() for r in rows}
-    found = [k for k, w in words.items() if " " in k and k not in seen and w["es"] and w["pos"] not in ("n", "nm", "nf", "nn", "nc")]
+    found = [k for k, w in words.items() if " " in k and k not in seen and (w["es"] or w["en"]) and w["pos"] not in ("n", "nm", "nf", "nn", "nc")]
     found.sort(key=lambda k: (not words[k]["es"], -zipf_frequency(k, lang)))
-    for i, k in enumerate(found[:1500]):
+    for i, k in enumerate(found):
         exprs.append({"lemma": words[k]["word"], "pos": "expr", "level": "A2" if i < 100 else "B1" if i < 400 else "B2" if i < 900 else "C1",
                       "es": short(words[k]["es"]), "en": short(words[k]["en"])})
     # Rellenar el español que falte, en palabras y expresiones.
@@ -205,6 +209,11 @@ def build(lang, a):
         fh.writelines(f"{f}\t{l}\n" for f, l in sorted(forms.items()) if l in keys and f != l)
 
     save_tsv(f"data/{lang}.tsv", COLS, rows + exprs)
+
+    if lang == "fr":   # control: expresiones muy comunes que tienen que estar
+        have = {r["lemma"].lower() for r in rows + exprs}
+        missing = [x for x in CHECK_FR if x not in have]
+        print(f"CONTROL: {len(CHECK_FR) - len(missing)} de {len(CHECK_FR)} expresiones comunes. Faltan: {', '.join(missing) or 'ninguna'}", file=sys.stderr)
 
     print(f"{len(rows)} palabras ({sum(1 for r in rows if r['es'])} con español) · {len(exprs)} expresiones · {sum(1 for r in rows[:3500] if r["es"])} de las 3500 más frecuentes con español · {len(forms)} formas", file=sys.stderr)
 

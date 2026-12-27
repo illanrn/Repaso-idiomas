@@ -571,6 +571,9 @@
     showHome();
     $("languageSelect").value = language.id;
     $("languageLogo").textContent = language.id.toUpperCase();
+    const title = { fr: "Vocabulaire", de: "Wortschatz", pt: "Vocabulário", it: "Vocabolario", sv: "Ordförråd" }[language.id] || "Vocabulario";
+    document.querySelector("h1").textContent = title;
+    document.title = `${title} — vocabulario por idiomas`;
     document.documentElement.dataset.lang = language.id;
     $("languageSubtitle").textContent = `${language.name} · vocabulario y repetición espaciada`;
     $("tablearea").innerHTML = `<div class="empty">Cargando ${escapeHTML(language.name)}…</div>`;
@@ -622,7 +625,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.9.0`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.10.1`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1127,7 +1130,7 @@
       word.streak = 0;
       word.lapses = (word.lapses || 0) + 1;
       word.interval = word.lapses === 1 ? 0.02 : 0.08; // ~29 min / ~2 h
-      word.due = currentTime + word.interval * DAY;
+      word.due = new Date(currentTime).setHours(24, 0, 0, 0);
       word.status = "learning";
       return;
     }
@@ -1139,6 +1142,7 @@
     word.status = word.interval >= 60 ? "mastered" : word.interval >= 7 ? "known" : "learning";
   }
 
+  const REVIEW_MAX = 50; // el repaso entra entero salvo que se acumule mucho
   const sessionSize = () => Number(localStorage.getItem("vocab.size")) || 20;
   function dueWords() {
     const end = new Date().setHours(24, 0, 0, 0);
@@ -1147,7 +1151,7 @@
 
   function selectStudyQueue() {
     if (state.mode === "review") {
-      return dueWords().filter((w) => !state.seen?.has(w.id)).sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due).slice(0, sessionSize());
+      return dueWords().filter((w) => !state.seen?.has(w.id)).sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due).slice(0, REVIEW_MAX);
     }
     const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && (state.mode !== "theme" || state.theme.has(w.lemma)) && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
     return window.SRS.buildQueue(words, { mode: state.mode === "discover" ? "discover" : "class", now: now(), seen: new Set(state.seen?.keys()), size: sessionSize() });
@@ -1230,7 +1234,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v0.9.0 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v0.10.1 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1515,7 +1519,7 @@
     $("placementResult").classList.add("hidden");
 
     const pool = [...placementPool().values()];
-    const availability = PLACEMENT_LEVELS.map((level) => ({ level, count: pool.filter((w) => levelOf(w) === level).length }));
+    const availability = PLACEMENT_LEVELS.filter((level) => getLanguagePlacementPassages()[level]).map((level) => ({ level, count: pool.filter((w) => levelOf(w) === level).length }));
     const insufficient = availability.filter((item) => item.count < PLACEMENT_MIN_WORDS);
     $("startPlacement").disabled = insufficient.length > 0;
     $("placementAvailability").textContent = insufficient.length
@@ -1745,6 +1749,28 @@
     const freq = (list) => list.reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
     return 100 * freq(state.words.filter((w) => w.status === "known" || w.status === "mastered" || isFunctionWord(w.lemma))) / (freq(state.words) || 1);
   }
+  // Curva: cuánto texto cubres si sabes las N palabras más frecuentes, y dónde estás tú.
+  function coverageChart() {
+    const total = state.words.reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
+    if (!total) return "";
+    const study = state.words.filter((w) => w.pos !== "expr" && !isFunctionWord(w.lemma)).sort((a, b) => (b.freq || 0) - (a.freq || 0));
+    let acc = state.words.filter((w) => isFunctionWord(w.lemma)).reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
+    const curve = [acc, ...study.map((w) => (acc += Number(w.freq) || 0))].map((v) => 100 * v / total);
+    const mine = study.filter((w) => w.status === "known" || w.status === "mastered").length, pct = textCoverage();
+    const max = Math.min(study.length, Math.max(10000, mine));
+    const x = (n) => 34 + 316 * Math.sqrt(Math.min(n, max) / max), y = (p) => 170 - 1.6 * p;
+    const points = Array.from({ length: 61 }, (_, i) => Math.round(max * (i / 60) ** 2)).map((n) => `${x(n).toFixed(1)},${y(curve[n]).toFixed(1)}`).join(" ");
+    const nf = (n) => n.toLocaleString("es-ES");
+    return `<h3>Palabras que sabes y texto que entiendes</h3>
+      <svg class="covchart" viewBox="0 0 360 195" role="img" aria-label="Sabes ${nf(mine)} palabras y cubres el ${pct.toFixed(0)} % de un texto">
+        ${[0, 50, 100].map((p) => `<line x1="34" x2="350" y1="${y(p)}" y2="${y(p)}" class="grid"/><text x="28" y="${y(p) + 3}" text-anchor="end">${p}%</text>`).join("")}
+        ${[1000, 3000, 5000, 10000].filter((n) => n <= max).map((n) => `<text x="${x(n)}" y="186" text-anchor="middle">${n / 1000}k</text>`).join("")}
+        <polyline points="${points}" class="curve"/><circle cx="${x(mine)}" cy="${y(pct)}" r="5" class="me"/>
+        <text x="${Math.min(x(mine) + 8, 300)}" y="${y(pct) + 16}" class="me">Tú: ${nf(mine)}</text>
+      </svg>
+      <p class="muted">La curva supone que aprendes por orden de frecuencia. Con ${nf(Math.min(3000, max))} palabras: ${curve[Math.min(3000, max)].toFixed(0)} %.</p>`;
+  }
+
   function renderDashboard() {
     const nf = (n) => Number(n).toLocaleString("es-ES");
     const words = state.words.filter((w) => w.pos !== "expr" && w.status !== "ignored" && PLACEMENT_LEVELS.includes(levelOf(w)));
@@ -1778,6 +1804,7 @@
         <div class="mastery wide"><span style="width:${100 * solid(work)}%"></span></div>
         <p>En un texto medio conoces el <b>${coverage.toFixed(0)} %</b> de las palabras</p>
         <button class="btn primary" id="dashStudy">Seguir aprendiendo</button></div>
+      ${coverageChart()}
       <h3>Palabras por nivel y estado</h3>
       <div class="legend">${DASH_STATES.map(([s, n]) => `<span><i class="dot s-${s}"></i>${n}</span>`).join("")}</div>
       ${byLevel.map((l) => `<div class="hrow"><b>${l.level}</b><div class="hbar" style="width:${dashView === "pct" ? 100 : Math.max(4, Math.round((l.total / max) * 100))}%">${DASH_STATES.map(([s, n]) => l.counts[s] ? `<span class="s-${s}" style="flex:${l.counts[s]}" title="${n}: ${nf(l.counts[s])}">${dashView === "pct" ? Math.round((l.counts[s] / l.total) * 100) + (l.counts[s] / l.total > 0.07 ? "%" : "") : l.counts[s] / l.total > 0.12 ? nf(l.counts[s]) : ""}</span>` : "").join("")}</div><small class="muted">${nf(l.total)}</small></div>`).join("")}
@@ -1829,7 +1856,7 @@
   renderAll();
   initializeLanguages();
   window.App = {
-    state, save, renderCardMeta, textCoverage, dueWords, sessionSize, start: (mode) => startStudySession(mode),
+    state, save, renderCardMeta, textCoverage, dueWords, sessionSize, REVIEW_MAX, start: (mode) => startStudySession(mode),
     startTheme: (lemmas) => { state.theme = new Set(lemmas); startStudySession("theme"); }
   };
 })();

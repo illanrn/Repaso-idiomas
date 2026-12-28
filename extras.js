@@ -118,8 +118,9 @@
         return { hint: "¿Cuál es?", ask: first ? esA : esB.trim(), options: Math.random() < 0.5 ? [a, b] : [b, a], solution: first ? a : b };
       });
     };
-    const sync = () => $("extras").classList.toggle("hidden", $("languageSelect").value !== "fr");
-    $("languageSelect").addEventListener("change", sync);
+    // El idioma se fija después de cargar: se sigue el atributo de la página, no el desplegable.
+    const sync = () => $("extras").classList.toggle("hidden", document.documentElement.dataset.lang !== "fr");
+    new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["data-lang"] });
     sync();
   }).catch((e) => console.warn("No se pudieron cargar los extras:", e));
 })();

@@ -627,7 +627,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.12.1`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.12.2`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1251,7 +1251,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v0.12.1 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v0.12.2 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1778,7 +1778,8 @@
     let acc = state.words.filter((w) => isFunctionWord(w.lemma)).reduce((sum, w) => sum + f(w), 0);
     const curve = [acc, ...study.map((w) => (acc += f(w)))].map((v) => 100 * v / (total || 1));
     // Cuántas palabras, aprendidas en orden, cubrirían lo mismo que cubres tú.
-    const found = curve.findIndex((v) => v >= textCoverage() - 0.001);
+    const mineNow = textCoverage(); // una sola vez: recorre todo el diccionario
+    const found = curve.findIndex((v) => v >= mineNow - 0.001);
     const same = found < 0 ? curve.length - 1 : found;
     const max = Math.min(study.length, Math.max(10000, Math.ceil((same + 2000) / 5000) * 5000));
     // Cuántas palabras hay hasta el final de cada nivel.

@@ -3,6 +3,9 @@
 Formato: MAYOR.MENOR.PARCHE. Menor: funciones nuevas. Parche: arreglos. 1.0.0: primera versión estable para otras personas.
 La numeración anterior a 0.8.0 está reconstruida a partir del historial.
 
+- 0.12.1 (28/12): 6 aciertos para aprender y escritura en el idioma estudiado.
+- 0.12.0 (27/12): se aprende con 4 aciertos; los repasos por días llevan a dominada. Restaurados los datos de verbos, temas y confusas.
+- 0.11.0 (27/12): progreso separado por acentos, fallar no pone a cero, barra animada y gráfico nuevo.
 - 0.10.1 (27/12): textos del test para alemán y portugués.
 - 0.10.0 (27/12): gráfico de cobertura, repaso del día completo, título y bandera por idioma.
 - 0.9.0 (26/12): repaso con número exacto y tamaño de tanda, selección múltiple, mapa propio de expresiones, solo idiomas con diccionario.

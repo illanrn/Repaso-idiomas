@@ -476,12 +476,14 @@
     }).filter((word) => word && word.lemma);
   }
 
+  // Para identificar una palabra los acentos cuentan: «ou» y «où» no comparten progreso.
+  const wordKey = (lemma) => String(lemma || "").normalize("NFC").trim().toLowerCase();
   function mergeVocabulary(imported, { markDirty = true } = {}) {
-    const previous = new Map(state.words.map((word) => [normalize(word.lemma), word]));
-    const importedLemmas = new Set(imported.map((word) => normalize(word.lemma)));
+    const previous = new Map(state.words.map((word) => [wordKey(word.lemma), word]));
+    const importedLemmas = new Set(imported.map((word) => wordKey(word.lemma)));
 
     state.words = imported.map((word) => {
-      const saved = previous.get(normalize(word.lemma));
+      const saved = previous.get(wordKey(word.lemma));
       if (!saved) return word;
       return {
         ...word,
@@ -502,7 +504,7 @@
     // Conserva también las palabras añadidas manualmente que no figuran en el TSV.
     state.orphans = [];
     for (const word of previous.values()) {
-      if (importedLemmas.has(normalize(word.lemma))) continue;
+      if (importedLemmas.has(wordKey(word.lemma))) continue;
       if (String(word.id).startsWith("user_") || word.added) state.words.push(word);
       else if (word.status !== "new") state.orphans.push(word);
     }
@@ -609,9 +611,9 @@
           try {
             const res = await fetch(new URL(language.corrections, document.baseURI).href, { cache: "no-cache" });
             const rows = res.ok ? (await res.text()).split(/\r?\n/).slice(1) : [];
-            const fixes = new Map(rows.map((r) => r.split("\t")).map(([lemma, es, en]) => [normalize(lemma || ""), { es, en }]));
+            const fixes = new Map(rows.map((r) => r.split("\t")).map(([lemma, es, en]) => [wordKey(lemma), { es, en }]));
             imported.forEach((w) => {
-              const fix = fixes.get(normalize(w.lemma));
+              const fix = fixes.get(wordKey(w.lemma));
               if (fix?.es) w.es = fix.es.trim();
               if (fix?.en) w.en = fix.en.trim();
             });
@@ -625,7 +627,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.10.1`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.12.1`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1119,27 +1121,29 @@
   // ------------------------------------------------------------------------
   // Repetición espaciada y sesión de estudio
   // ------------------------------------------------------------------------
+  // Aprender va por aciertos; repasar lo aprendido va por días.
+  const LEARN_HITS = 6, REVIEW_STEPS = [3, 7, 15, 30];
   function updateSchedule(word, correct) {
-    const currentTime = now();
-    const previousInterval = Number(word.interval) || 0;
-
+    const currentTime = now(), tomorrow = new Date(currentTime).setHours(24, 0, 0, 0);
+    const learned = word.status === "known" || word.status === "mastered";
     word.reps = (word.reps || 0) + 1;
     word.last = currentTime;
 
     if (!correct) {
-      word.streak = 0;
       word.lapses = (word.lapses || 0) + 1;
-      word.interval = word.lapses === 1 ? 0.02 : 0.08; // ~29 min / ~2 h
-      word.due = new Date(currentTime).setHours(24, 0, 0, 0);
-      word.status = "learning";
+      word.streak = learned ? LEARN_HITS - 2 : Math.max(0, (word.streak || 0) - 1);
+    } else if (!learned) {
+      word.streak = (word.streak || 0) + 1;
+      if (word.streak >= LEARN_HITS) {
+        Object.assign(word, { status: "known", interval: REVIEW_STEPS[0], due: currentTime + REVIEW_STEPS[0] * DAY });
+        return;
+      }
+    } else {
+      const next = REVIEW_STEPS.find((days) => days > (word.interval || 0));
+      Object.assign(word, next ? { interval: next, due: currentTime + next * DAY } : { status: "mastered", interval: 60, due: 0 });
       return;
     }
-
-    word.streak = (word.streak || 0) + 1;
-    word.interval = previousInterval < 1 ? 1 : previousInterval < 3 ? 3 : Math.round(previousInterval * 2.2);
-    word.due = currentTime + word.interval * DAY;
-    // Intervalos 1, 3, 7, 15, 33, 73 días: aprendiendo → conocida (≥7 d) → dominada (≥60 d, ya no se repasa).
-    word.status = word.interval >= 60 ? "mastered" : word.interval >= 7 ? "known" : "learning";
+    Object.assign(word, { status: "learning", interval: word.streak / 2, due: tomorrow });
   }
 
   const REVIEW_MAX = 50; // el repaso entra entero salvo que se acumule mucho
@@ -1171,15 +1175,29 @@
     $("studySession").classList.add("hidden");
     renderHome();
   }
-  // Camino hacia «Dominada» (60 días), en escala logarítmica para que los primeros pasos se noten.
-  const mastery = (w) => Math.min(100, Math.round(100 * Math.log(1 + (w.interval || 0)) / Math.log(61)));
-  function renderCardMeta(word) {
+  function progress(w) {
+    if (w.status === "mastered") return { blue: 100, green: 100 };
+    if (w.status === "known") return { blue: 100, green: 100 * REVIEW_STEPS.filter((d) => d < (w.interval || 0)).length / REVIEW_STEPS.length };
+    return { blue: w.status === "learning" ? 100 * Math.min(w.streak || 0, LEARN_HITS) / LEARN_HITS : 0, green: 0 };
+  }
+  function progressText(w) {
+    if (!w.reps && w.status === "new") return `Primera vez. Se aprende con ${LEARN_HITS} aciertos.`;
+    if (w.status === "mastered") return "Dominada.";
+    if (w.status === "known") return `Aprendida. Próximo repaso en ${Math.max(0, Math.ceil((w.due - now()) / DAY))} días.`;
+    return `Aprendiendo: ${w.streak || 0} de ${LEARN_HITS} aciertos.`;
+  }
+  function renderCardMeta(word, from) {
     const tag = !word.reps ? '<span class="badge new">Nueva</span>' : "";
     const kind = (word.pos === "expr" ? '<span class="badge expr">Expresión</span>' : "") + (!word.es && word.en ? '<span class="badge">Solo inglés</span>' : "");
-    const history = word.reps ? `Vista ${word.reps} ${word.reps === 1 ? "vez" : "veces"}, ${word.lapses || 0} ${word.lapses === 1 ? "fallo" : "fallos"}` : "Primera vez";
     $("cardmeta").innerHTML = `<div>${tag}${kind}<span class="badge">${escapeHTML(word.level || "sin nivel")}</span></div>
-      <div class="mastery" role="img" aria-label="Aprendida al ${mastery(word)} %"><span style="width:${mastery(word)}%"></span></div>
-      <small>Aprendida al ${mastery(word)} %. ${history}.</small>${window.Extras?.cardInfo(word) || ""}`;
+      <div class="mastery" role="img" aria-label="${progressText(word)}"><span class="blue" style="width:${(from || progress(word)).blue}%"></span><span class="green" style="width:${(from || progress(word)).green}%"></span></div>
+      <small>${progressText(word)}${word.lapses ? ` Fallos: ${word.lapses}.` : ""}</small>${window.Extras?.cardInfo(word) || ""}`;
+    if (from) {
+      const bars = $("cardmeta").querySelectorAll(".mastery span");
+      void bars[0].offsetWidth; // fija el ancho anterior para que la transición se vea
+      bars[0].style.width = `${progress(word).blue}%`;
+      bars[1].style.width = `${progress(word).green}%`;
+    }
   }
 
   function startStudySession(mode = state.mode || "class") {
@@ -1189,8 +1207,7 @@
     state.current = null;
     state.seen = new Map(); // id -> { word, ok } (primer intento de cada palabra)
     state.queue = selectStudyQueue();
-    state.need = new Map(); // id -> aciertos que faltan en esta sesión
-    showNextCard();
+        showNextCard();
   }
 
   const VOWEL = /^[aeiouyàâäéèêëîïôöùûüœ]/i;
@@ -1234,7 +1251,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v0.10.1 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v0.12.1 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1270,25 +1287,32 @@
     const enabled = MODES.map(([m]) => m).filter((m) => ui.modes.has(m));
     if (!enabled.length) enabled.push("choice");
     // Palabras recién empezadas: pruebas fáciles; palabras ya conocidas: reconocer la palabra y escribirla.
-    const stage = (word.interval || 0) >= 15 ? 3 : word.status === "known" ? 2 : word.status === "learning" && (word.interval || 0) >= 3 ? 1 : 0;
-    const base = [{ choice: 5, tf: 3, reverse: 1, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 1 }, { choice: 1, tf: 1, reverse: 3, typing: 4 }, { choice: 0, tf: 0, reverse: 2, typing: 8 }][stage];
+    // Cuantos más aciertos, más probable es tener que escribirla.
+    const hits = word.streak || 0;
+    const stage = word.status === "known" || word.status === "mastered" ? 3 : word.status !== "learning" || hits < 2 ? 0 : hits < 4 ? 1 : 2;
+    const base = { ...[{ choice: 5, tf: 3, reverse: 2, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 2 }, { choice: 1, tf: 0, reverse: 3, typing: 6 }, { choice: 0, tf: 0, reverse: 2, typing: 8 }][stage] };
+    const tongue = { fr: "francés", de: "alemán", pt: "portugués", it: "italiano", sv: "sueco" }[state.language.id] || state.language.name;
     if (word.pos === "expr") base.typing = 0; // demasiadas traducciones válidas para corregirlas
     const weights = Object.fromEntries(enabled.map((m) => [m, base[m]]));
     let roll = Math.random() * Object.values(weights).reduce((x, y) => x + y, 0);
     const mode = roll > 0 ? enabled.find((m) => (roll -= weights[m]) < 0) : enabled[Math.floor(Math.random() * enabled.length)];
     const prompt = $("promptArea");
-    if (autoSpeak() && mode !== "reverse") speak(speechText(word));
+    if (autoSpeak() && mode !== "reverse" && mode !== "typing") speak(speechText(word));
     const choiceButtons = (items, label, isCorrect) => {
       prompt.innerHTML = `<p class="muted small">${label}</p><div class="choices">${items.map((t, i) => `<button class="choice" data-i="${i}">${i + 1}. ${escapeHTML(t)}</button>`).join("")}</div>`;
       prompt.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => { const ok = isCorrect(Number(b.dataset.i)); b.classList.add(ok ? "right" : "wrong"); submitAnswer(ok); }));
     };
     $("cardword").textContent = withArticle(word);
     if (mode === "typing") {
-      prompt.innerHTML = `<p class="muted small">Escribe la traducción en español o inglés.</p><form id="answerForm"><input id="typedAnswer" class="field studyinput" autocomplete="off" placeholder="Traducción…"> <button class="btn primary" type="submit">Comprobar</button></form>`;
+      // Se muestra el significado y se escribe la palabra; la pista distingue entre sinónimos.
+      const gloss = glossOf(word);
+      $("cardword").textContent = gloss;
+      prompt.innerHTML = `<p class="muted small">¿Cómo se dice en ${tongue}? Escríbelo. Empieza por «${escapeHTML(word.lemma.slice(0, 1))}».</p><form id="answerForm"><input id="typedAnswer" class="field studyinput" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tu respuesta"> <button class="btn primary" type="submit">Comprobar</button></form>`;
       $("answerForm").addEventListener("submit", (event) => {
         event.preventDefault();
-        const accepted = [word.es, word.en].flatMap((v) => String(v || "").split(/[;,/]/)).map(normalize).filter(Boolean);
-        submitAnswer(accepted.includes(normalize($("typedAnswer").value)));
+        const clean = (v) => String(v || "").normalize("NFC").trim().toLowerCase().replace(/’/g, "'");
+        const same = state.words.filter((w) => w.id === word.id || (w.es && w.es === word.es && w.pos === word.pos));
+        submitAnswer(same.flatMap((w) => [w.lemma, withArticle(w)]).map(clean).includes(clean($("typedAnswer").value)));
       });
       $("typedAnswer").focus();
     } else if (mode === "tf") {
@@ -1299,7 +1323,7 @@
     } else if (mode === "reverse") {
       const options = sample([word, ...distractors(word, 3)], 4);
       $("cardword").textContent = glossOf(word);
-      choiceButtons(options.map(withArticle), "¿Cómo se dice en francés?", (i) => options[i].id === word.id);
+      choiceButtons(options.map(withArticle), `¿Cómo se dice en ${tongue}?`, (i) => options[i].id === word.id);
     } else {
       const options = sample([word, ...distractors(word, 3)], 4);
       choiceButtons(options.map(glossOf), "Selecciona la traducción correcta.", (i) => options[i].id === word.id);
@@ -1324,29 +1348,25 @@
     state.answered = true;
     const word = state.current;
     const first = !state.seen.has(word.id);
-    let need = state.need.get(word.id) || 0;
+    const before = progress(word);
+    const learned = word.status === "known" || word.status === "mastered";
+    // Repasar antes de tiempo algo ya aprendido no adelanta su calendario.
+    const early = learned && word.due >= new Date().setHours(24, 0, 0, 0);
+    if (!correct || !early) updateSchedule(word, correct);
     if (first) {
-      const wasNew = word.status === "new";
-      // La práctica adelantada (antes de que venza) no alarga el intervalo.
-      const early = !wasNew && word.due >= new Date().setHours(24, 0, 0, 0);
-      if (!early || !correct) updateSchedule(word, correct);
-      need = !correct ? (state.mode === "discover" ? 1 : 2) : wasNew && state.mode !== "discover" ? 1 : 0;
       logReview(correct);
       state.seen.set(word.id, { word, ok: correct });
-      save();
-      updateStatistics();
-    } else {
-      need = correct ? need - 1 : 2;
     }
-    state.need.set(word.id, need);
-    renderCardMeta(word);
-    // Lo que aún no te sabes vuelve en la misma sesión; antes si has fallado.
-    if (need > 0) state.queue.splice(Math.min(correct ? 6 : 3, state.queue.length), 0, word);
+    save();
+    updateStatistics();
+    renderCardMeta(word, before);
+    // Lo que aún se está aprendiendo vuelve en la sesión hasta aprenderlo (en Descubrir, solo si fallas).
+    if (word.status === "learning" && (state.mode !== "discover" || !correct)) state.queue.splice(Math.min(correct ? 6 : 3, state.queue.length), 0, word);
     $("promptArea").querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
     if (autoSpeak() && /^¿Cómo se dice/.test($("promptArea").querySelector(".muted")?.textContent || "")) speak(speechText(word));
     if (correct) { // acierto: salta sola a la siguiente
       $("feedback").innerHTML = `<strong class="correct">Correcto</strong>`;
-      setTimeout(() => { if (state.current === word) showNextCard(); }, 450);
+      setTimeout(() => { if (state.current === word) showNextCard(); }, 1100);
       return;
     }
     $("feedback").innerHTML = `<strong class="incorrect">Incorrecto</strong><br><b>${escapeHTML(withArticle(word))}</b> · ${escapeHTML(word.es || "")} · ${escapeHTML(word.en || "")}`;
@@ -1369,7 +1389,7 @@
         const w = seen[Number(sel.dataset.s)].word, s = sel.value;
         if (s === w.status) return;
         w.status = s;
-        if (s === "learning") { w.due = now(); w.interval = Math.min(w.interval || 0, 3); }
+        if (s === "learning") { w.due = now(); w.interval = 0; w.streak = 0; }
         else if (s === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; }
         else if (s === "mastered") { w.interval = 60; w.due = 0; }
         else if (s === "new") { w.interval = 0; w.due = 0; w.reps = 0; }
@@ -1749,26 +1769,55 @@
     const freq = (list) => list.reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
     return 100 * freq(state.words.filter((w) => w.status === "known" || w.status === "mastered" || isFunctionWord(w.lemma))) / (freq(state.words) || 1);
   }
-  // Curva: cuánto texto cubres si sabes las N palabras más frecuentes, y dónde estás tú.
+  // Curva por frecuencia. Tu punto va sobre ella, en el % de texto que cubres de verdad.
+  function coverageData() {
+    const f = (w) => Number(w.freq) || 0;
+    const total = state.words.reduce((sum, w) => sum + f(w), 0);
+    const study = state.words.filter((w) => w.pos !== "expr" && !isFunctionWord(w.lemma)).sort((a, b) => f(b) - f(a));
+    const known = study.filter((w) => w.status === "known" || w.status === "mastered").length;
+    let acc = state.words.filter((w) => isFunctionWord(w.lemma)).reduce((sum, w) => sum + f(w), 0);
+    const curve = [acc, ...study.map((w) => (acc += f(w)))].map((v) => 100 * v / (total || 1));
+    // Cuántas palabras, aprendidas en orden, cubrirían lo mismo que cubres tú.
+    const found = curve.findIndex((v) => v >= textCoverage() - 0.001);
+    const same = found < 0 ? curve.length - 1 : found;
+    const max = Math.min(study.length, Math.max(10000, Math.ceil((same + 2000) / 5000) * 5000));
+    // Cuántas palabras hay hasta el final de cada nivel.
+    let count = 0;
+    const cuts = ["A1", "A2", "B1", "B2", "C1"].map((level) => ({ level, n: (count += study.filter((w) => levelOf(w) === level).length) })).filter((c) => c.n && c.n < max);
+    return { curve, mine: same, known, max, cuts };
+  }
+  const chartX = (n, max) => 34 + 316 * n / max, chartY = (p) => 170 - 1.6 * p;
+  const nf = (n) => n.toLocaleString("es-ES");
+
   function coverageChart() {
-    const total = state.words.reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
-    if (!total) return "";
-    const study = state.words.filter((w) => w.pos !== "expr" && !isFunctionWord(w.lemma)).sort((a, b) => (b.freq || 0) - (a.freq || 0));
-    let acc = state.words.filter((w) => isFunctionWord(w.lemma)).reduce((sum, w) => sum + (Number(w.freq) || 0), 0);
-    const curve = [acc, ...study.map((w) => (acc += Number(w.freq) || 0))].map((v) => 100 * v / total);
-    const mine = study.filter((w) => w.status === "known" || w.status === "mastered").length, pct = textCoverage();
-    const max = Math.min(study.length, Math.max(10000, mine));
-    const x = (n) => 34 + 316 * Math.sqrt(Math.min(n, max) / max), y = (p) => 170 - 1.6 * p;
-    const points = Array.from({ length: 61 }, (_, i) => Math.round(max * (i / 60) ** 2)).map((n) => `${x(n).toFixed(1)},${y(curve[n]).toFixed(1)}`).join(" ");
-    const nf = (n) => n.toLocaleString("es-ES");
+    const { curve, mine, known, max, cuts } = coverageData();
+    const x = (n) => chartX(n, max), y = chartY;
+    const at = [...new Set([...Array.from({ length: 201 }, (_, i) => Math.round(max * i / 200)), mine])].sort((a, b) => a - b);
     return `<h3>Palabras que sabes y texto que entiendes</h3>
-      <svg class="covchart" viewBox="0 0 360 195" role="img" aria-label="Sabes ${nf(mine)} palabras y cubres el ${pct.toFixed(0)} % de un texto">
+      <svg class="covchart" id="covChart" viewBox="0 0 360 195" role="img" aria-label="Sabes ${nf(known)} palabras y cubres el ${curve[mine].toFixed(0)} % de un texto">
         ${[0, 50, 100].map((p) => `<line x1="34" x2="350" y1="${y(p)}" y2="${y(p)}" class="grid"/><text x="28" y="${y(p) + 3}" text-anchor="end">${p}%</text>`).join("")}
-        ${[1000, 3000, 5000, 10000].filter((n) => n <= max).map((n) => `<text x="${x(n)}" y="186" text-anchor="middle">${n / 1000}k</text>`).join("")}
-        <polyline points="${points}" class="curve"/><circle cx="${x(mine)}" cy="${y(pct)}" r="5" class="me"/>
-        <text x="${Math.min(x(mine) + 8, 300)}" y="${y(pct) + 16}" class="me">Tú: ${nf(mine)}</text>
+        ${cuts.map((c) => `<line x1="${x(c.n)}" x2="${x(c.n)}" y1="10" y2="170" class="cut"/><text x="${x(c.n) - 2}" y="166" text-anchor="end">${c.level}</text>`).join("")}
+        ${Array.from({ length: 6 }, (_, i) => Math.round(max * i / 5)).map((n) => `<text x="${x(n)}" y="186" text-anchor="middle">${n ? `${nf(n / 1000)}k` : "0"}</text>`).join("")}
+        <polyline points="${at.map((n) => `${x(n).toFixed(1)},${y(curve[n]).toFixed(1)}`).join(" ")}" class="curve"/>
+        <line id="covCursor" x1="${x(mine)}" x2="${x(mine)}" y1="10" y2="170" class="cursor"/>
+        <circle cx="${x(mine)}" cy="${y(curve[mine])}" r="5" class="me"/>
       </svg>
-      <p class="muted">La curva supone que aprendes por orden de frecuencia. Con ${nf(Math.min(3000, max))} palabras: ${curve[Math.min(3000, max)].toFixed(0)} %.</p>`;
+      <p id="covInfo" class="covinfo">Tú: ${nf(known)} palabras → ${curve[mine].toFixed(0)} % de un texto</p>
+      <p class="muted">Toca y desliza por el gráfico. La línea supone que se aprenden por orden de frecuencia${mine < known * 0.9 ? `; como te faltan algunas muy frecuentes, tu punto equivale a las ${nf(mine)} primeras` : ""}.</p>`;
+  }
+  function bindChart() {
+    const svg = $("covChart");
+    if (!svg) return;
+    const { curve, max } = coverageData();
+    const move = (event) => {
+      const box = svg.getBoundingClientRect(), px = (event.clientX - box.left) * 360 / box.width;
+      const n = Math.round(Math.max(0, Math.min(1, (px - 34) / 316)) * max / 50) * 50;
+      const i = Math.min(n, curve.length - 1);
+      $("covCursor").setAttribute("x1", chartX(i, max));
+      $("covCursor").setAttribute("x2", chartX(i, max));
+      $("covInfo").textContent = `${nf(i)} palabras → ${curve[i].toFixed(1)} % de un texto`;
+    };
+    svg.onpointerdown = svg.onpointermove = move;
   }
 
   function renderDashboard() {
@@ -1823,6 +1872,7 @@
       <div class="seg">${WORD_VIEWS.map(([v, t]) => `<button class="btn ${wordView === v ? "primary" : ""}" data-wview="${v}">${t}</button>`).join("")}</div>
       ${wordTable()}
 `;
+    bindChart();
     drawHeatmap("heat", "heatTip", state.words.filter((w) => w.pos !== "expr"));
     drawHeatmap("heatExpr", "heatExprTip", state.words.filter((w) => w.pos === "expr").sort((a, b) => String(a.level).localeCompare(String(b.level)) || a.lemma.localeCompare(b.lemma, "fr")));
     $("dashBody").querySelectorAll("[data-dlang]").forEach((b) => b.addEventListener("click", async () => {

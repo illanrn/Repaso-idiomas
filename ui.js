@@ -8,7 +8,7 @@
     if (!state?.words.length) return;
     const words = state.words.filter((w) => w.status !== "ignored" && w.pos !== "expr");
     const history = words.some((w) => w.reps || w.status !== "new");
-    const due = window.App.dueWords().reduce((n, w) => n + window.App.cardsLeft(w), 0); // tarjetas, no palabras
+    const due = window.App.spaced(window.App.dueWords()).length;
     const known = words.filter((w) => w.status === "known" || w.status === "mastered").length;
     let log = {};
     try { log = JSON.parse(localStorage.getItem(`vocab.log.${state.language.id}`)) || {}; } catch (e) { /* sin registro */ }
@@ -30,12 +30,18 @@
         <div class="week">${week.map((t) => `<span class="${log[key(t)] ? "on" : ""}">${"DLMXJVS"[new Date(t).getDay()]}</span>`).join("")}</div>
         <p class="muted">${week.filter((t) => log[key(t)]).length} de los últimos 7 días</p>
       </div>
-      <button class="cta" data-go="${due ? "review" : "class"}">${due ? `Repasar <b>${due}</b>` : "Empezar una clase"}</button>
+      ${due ? `<button class="cta" data-go="review">Repasar <b>${due}</b></button>` : ""}
+      <p class="muted">Preguntas con palabras nuevas</p><p>${[10, 20, 30, 50].map((n) => `<button class="btn" data-new="${n}">${n}</button>`).join(" ")}</p>
       ${history ? "" : '<button class="btn" data-go="test">¿Ya sabes algo? Haz el test de nivel</button>'}
       <div class="figures"><div><b>${known.toLocaleString("es-ES")}</b><span>palabras conocidas</span></div>
         <div><b>${words.filter((w) => w.status === "learning").length}</b><span>aprendiendo</span></div>
         <div><b>${window.App.textCoverage().toFixed(0)} %</b><span>de un texto medio</span></div></div>${forecast}${size}`;
     $("home").querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => go(b.dataset.go); });
+    $("home").querySelectorAll("[data-new]").forEach((b) => { b.onclick = () => {
+      localStorage.setItem("vocab.size", b.dataset.new);
+      $("sessionSize").value = b.dataset.new;
+      go("new");
+    }; });
   }
   function go(what) {
     document.querySelector(`[data-tab="${what === "test" ? "test" : "study"}"]`).click();

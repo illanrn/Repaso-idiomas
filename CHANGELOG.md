@@ -3,6 +3,8 @@
 Formato: MAYOR.MENOR.PARCHE. Menor: funciones nuevas. Parche: arreglos. 1.0.0: primera versión estable para otras personas.
 La numeración anterior a 0.8.0 está reconstruida a partir del historial.
 
+- 0.13.4 (29/12): las palabras pueden repetirse, con 15 preguntas de separación como mínimo.
+- 0.13.3 (29/12): elegir cuántas palabras nuevas, repaso completo y sin palabras repetidas en la tanda.
 - 0.13.2 (29/12): fallar un repaso baja un escalón.
 - 0.13.1 (29/12): 10 aciertos para aprender (10% cada uno), sin texto bajo la barra.
 - 0.13.0 (29/12): 10 aciertos para aprender, máximo 3 tarjetas por palabra y día, tandas contadas en tarjetas y artículos opcionales al escribir.

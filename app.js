@@ -630,7 +630,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.2`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.4`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1133,12 +1133,16 @@
   const shownToday = (w) => w.shownDay === dayKey() ? w.shown || 0 : 0;
   // Tarjetas que le quedan hoy: 3 si se está aprendiendo (o es nueva), 1 si es un repaso espaciado.
   const cardsLeft = (w) => Math.max(0, (w.status === "known" ? 1 : DAILY_MAX) - shownToday(w));
-  // Convierte palabras en tarjetas, repartidas en vueltas para no repetir la misma seguida.
-  function deal(words, limit = Infinity) {
+  // Reparte preguntas: una palabra solo se repite si han pasado al menos MIN_GAP preguntas.
+  const MIN_GAP = 15;
+  function spaced(words, limit = Infinity) {
     const cards = [];
-    for (let round = 0; round < DAILY_MAX; round++) cards.push(...words.filter((w) => cardsLeft(w) > round));
+    for (let round = 0; round < DAILY_MAX; round++) {
+      for (const w of words) if (cardsLeft(w) > round && !cards.slice(-(MIN_GAP - 1)).includes(w)) cards.push(w);
+    }
     return cards.slice(0, limit);
   }
+
   function updateSchedule(word, correct) {
     const currentTime = now(), tomorrow = new Date(currentTime).setHours(24, 0, 0, 0);
     const learned = word.status === "known" || word.status === "mastered";
@@ -1166,7 +1170,7 @@
       Object.assign(word, next ? { interval: next, due: currentTime + next * DAY } : { status: "mastered", interval: 60, due: 0 });
       return;
     }
-    Object.assign(word, { status: "learning", interval: (word.streak || 0) / 3, due: word.shown < DAILY_MAX ? currentTime : tomorrow });
+    Object.assign(word, { status: "learning", interval: (word.streak || 0) / 3, due: tomorrow });
   }
 
   const sessionSize = () => Number(localStorage.getItem("vocab.size")) || 20;
@@ -1177,18 +1181,17 @@
 
   function selectStudyQueue() {
     if (state.mode === "review") {
-      return deal(dueWords().sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due));
+      return spaced(dueWords().sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due));
     }
-    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && (state.mode !== "theme" || state.theme.has(w.lemma)) && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr) && cardsLeft(w) > 0);
-    // La tanda se mide en tarjetas (respuestas), no en palabras.
-    const size = sessionSize();
-    const picked = window.SRS.buildQueue(words, { mode: state.mode === "discover" ? "discover" : "class", now: now(), seen: new Set(), size: Math.ceil(size / DAILY_MAX) });
-    return deal(picked, size);
+    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && (state.mode !== "theme" || state.theme.has(w.lemma)) && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr) && cardsLeft(w) > 0 && !shownToday(w) && (state.mode !== "new" || w.status === "new"));
+    // La tanda son N preguntas: hasta 15 van sin repetir; con más, cada palabra vuelve como pronto 15 preguntas después.
+    const size = sessionSize(), distinct = Math.min(size, Math.max(MIN_GAP, Math.ceil(size / DAILY_MAX)));
+    return spaced(window.SRS.buildQueue(words, { mode: state.mode === "class" ? "class" : "discover", now: now(), seen: new Set(), size: distinct }), size);
   }
 
   function renderHome() {
     const studied = state.words.filter((w) => w.status !== "ignored");
-    const due = dueWords().reduce((sum, w) => sum + cardsLeft(w), 0);
+    const due = spaced(dueWords()).length;
     const expr = studied.filter((w) => w.pos === "expr");
     $("classInfo").textContent = due ? `${due} tarjetas de repaso te esperan, con alguna palabra nueva` : "Palabras nuevas y lo que estás aprendiendo";
     $("exprInfo").textContent = `${expr.filter((w) => w.reps).length} de ${expr.length} empezadas`;
@@ -1926,7 +1929,7 @@
   renderAll();
   initializeLanguages();
   window.App = {
-    state, save, renderCardMeta, textCoverage, dueWords, cardsLeft, sessionSize, start: (mode) => startStudySession(mode),
+    state, save, renderCardMeta, textCoverage, dueWords, spaced, cardsLeft, sessionSize, start: (mode) => startStudySession(mode),
     startTheme: (lemmas) => { state.theme = new Set(lemmas); startStudySession("theme"); }
   };
 })();

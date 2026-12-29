@@ -8,7 +8,7 @@
     if (!state?.words.length) return;
     const words = state.words.filter((w) => w.status !== "ignored" && w.pos !== "expr");
     const history = words.some((w) => w.reps || w.status !== "new");
-    const due = window.App.dueWords().length, batch = Math.min(due, window.App.REVIEW_MAX);
+    const due = window.App.dueWords().reduce((n, w) => n + window.App.cardsLeft(w), 0); // tarjetas, no palabras
     const known = words.filter((w) => w.status === "known" || w.status === "mastered").length;
     let log = {};
     try { log = JSON.parse(localStorage.getItem(`vocab.log.${state.language.id}`)) || {}; } catch (e) { /* sin registro */ }
@@ -30,8 +30,7 @@
         <div class="week">${week.map((t) => `<span class="${log[key(t)] ? "on" : ""}">${"DLMXJVS"[new Date(t).getDay()]}</span>`).join("")}</div>
         <p class="muted">${week.filter((t) => log[key(t)]).length} de los últimos 7 días</p>
       </div>
-      <button class="cta" data-go="${due ? "review" : "class"}">${due ? `Repasar <b>${batch}</b>` : "Empezar una clase"}</button>
-      ${due > batch ? `<p class="muted">Hoy tocan ${due}; esta tanda son ${batch}.</p>` : ""}
+      <button class="cta" data-go="${due ? "review" : "class"}">${due ? `Repasar <b>${due}</b>` : "Empezar una clase"}</button>
       ${history ? "" : '<button class="btn" data-go="test">¿Ya sabes algo? Haz el test de nivel</button>'}
       <div class="figures"><div><b>${known.toLocaleString("es-ES")}</b><span>palabras conocidas</span></div>
         <div><b>${words.filter((w) => w.status === "learning").length}</b><span>aprendiendo</span></div>

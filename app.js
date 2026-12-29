@@ -187,7 +187,7 @@
       v: 2,
       words: words.filter(touched).map((w) => manual(w) ? w : {
         id: w.id, lemma: w.lemma, status: w.status, due: w.due || 0, interval: w.interval || 0,
-        reps: w.reps || 0, lapses: w.lapses || 0, streak: w.streak || 0
+        reps: w.reps || 0, lapses: w.lapses || 0, streak: w.streak || 0, days: w.days || 0, hitDay: w.hitDay || "", shown: w.shown || 0, shownDay: w.shownDay || ""
       })
     };
   }
@@ -198,7 +198,7 @@
     return words.filter((w) => w && w.lemma && (manual(w) || (w.status && w.status !== "new") || w.reps || w.seen || w.due))
       .map((w) => manual(w) ? w : {
         id: w.id, lemma: w.lemma, status: w.status || "new", due: Number(w.due) || 0, interval: Number(w.interval) || 0,
-        reps: Number(w.reps || w.seen) || 0, lapses: Number(w.lapses) || 0, streak: Number(w.streak) || 0
+        reps: Number(w.reps || w.seen) || 0, lapses: Number(w.lapses) || 0, streak: Number(w.streak) || 0, days: Number(w.days) || 0, hitDay: w.hitDay || "", shown: Number(w.shown) || 0, shownDay: w.shownDay || ""
       });
   }
   const wordsOf = (parsed) => (Array.isArray(parsed) ? parsed : Array.isArray(parsed?.words) ? parsed.words : null);
@@ -414,6 +414,11 @@
       interval: Number(word.interval) || 0,
       reps: Number(word.reps || word.seen) || 0,
       lapses: Number(word.lapses) || 0,
+      streak: Number(word.streak) || 0,
+      days: Number(word.days) || 0,
+      hitDay: word.hitDay || "",
+      shown: Number(word.shown) || 0,
+      shownDay: word.shownDay || "",
       added: Boolean(word.added)
     };
   }
@@ -1122,19 +1127,34 @@
   // Repetición espaciada y sesión de estudio
   // ------------------------------------------------------------------------
   // Aprender va por aciertos; repasar lo aprendido va por días.
-  const LEARN_HITS = 6, REVIEW_STEPS = [3, 7, 15, 30];
+  // Para aprender: LEARN_HITS aciertos en al menos LEARN_DAYS días distintos, con DAILY_MAX tarjetas por palabra y día.
+  const LEARN_HITS = 10, LEARN_DAYS = 4, DAILY_MAX = 3, REVIEW_STEPS = [3, 7, 15, 30];
+  function dayKey(ms = Date.now()) { return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  const shownToday = (w) => w.shownDay === dayKey() ? w.shown || 0 : 0;
+  // Tarjetas que le quedan hoy: 3 si se está aprendiendo (o es nueva), 1 si es un repaso espaciado.
+  const cardsLeft = (w) => Math.max(0, (w.status === "known" ? 1 : DAILY_MAX) - shownToday(w));
+  // Convierte palabras en tarjetas, repartidas en vueltas para no repetir la misma seguida.
+  function deal(words, limit = Infinity) {
+    const cards = [];
+    for (let round = 0; round < DAILY_MAX; round++) cards.push(...words.filter((w) => cardsLeft(w) > round));
+    return cards.slice(0, limit);
+  }
   function updateSchedule(word, correct) {
     const currentTime = now(), tomorrow = new Date(currentTime).setHours(24, 0, 0, 0);
     const learned = word.status === "known" || word.status === "mastered";
     word.reps = (word.reps || 0) + 1;
     word.last = currentTime;
+    word.shown = shownToday(word) + 1;
+    word.shownDay = dayKey();
 
     if (!correct) {
       word.lapses = (word.lapses || 0) + 1;
-      word.streak = learned ? LEARN_HITS - 2 : Math.max(0, (word.streak || 0) - 1);
+      if (learned) word.days = LEARN_DAYS - 2;
+      word.streak = learned ? LEARN_HITS - 4 : Math.max(0, (word.streak || 0) - 1);
     } else if (!learned) {
       word.streak = (word.streak || 0) + 1;
-      if (word.streak >= LEARN_HITS) {
+      if (word.hitDay !== dayKey()) Object.assign(word, { hitDay: dayKey(), days: (word.days || 0) + 1 });
+      if (word.streak >= LEARN_HITS && word.days >= LEARN_DAYS) {
         Object.assign(word, { status: "known", interval: REVIEW_STEPS[0], due: currentTime + REVIEW_STEPS[0] * DAY });
         return;
       }
@@ -1143,29 +1163,31 @@
       Object.assign(word, next ? { interval: next, due: currentTime + next * DAY } : { status: "mastered", interval: 60, due: 0 });
       return;
     }
-    Object.assign(word, { status: "learning", interval: word.streak / 2, due: tomorrow });
+    Object.assign(word, { status: "learning", interval: word.streak / 3, due: word.shown < DAILY_MAX ? currentTime : tomorrow });
   }
 
-  const REVIEW_MAX = 50; // el repaso entra entero salvo que se acumule mucho
   const sessionSize = () => Number(localStorage.getItem("vocab.size")) || 20;
   function dueWords() {
     const end = new Date().setHours(24, 0, 0, 0);
-    return state.words.filter((w) => w.reps && (w.status === "learning" || w.status === "known") && w.due < end && !isFunctionWord(w.lemma) && (w.es || w.en));
+    return state.words.filter((w) => w.reps && (w.status === "learning" || w.status === "known") && w.due < end && cardsLeft(w) > 0 && !isFunctionWord(w.lemma) && (w.es || w.en));
   }
 
   function selectStudyQueue() {
     if (state.mode === "review") {
-      return dueWords().filter((w) => !state.seen?.has(w.id)).sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due).slice(0, REVIEW_MAX);
+      return deal(dueWords().sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due));
     }
-    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && (state.mode !== "theme" || state.theme.has(w.lemma)) && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
-    return window.SRS.buildQueue(words, { mode: state.mode === "discover" ? "discover" : "class", now: now(), seen: new Set(state.seen?.keys()), size: sessionSize() });
+    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && (state.mode !== "theme" || state.theme.has(w.lemma)) && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr) && cardsLeft(w) > 0);
+    // La tanda se mide en tarjetas (respuestas), no en palabras.
+    const size = sessionSize();
+    const picked = window.SRS.buildQueue(words, { mode: state.mode === "discover" ? "discover" : "class", now: now(), seen: new Set(), size: Math.ceil(size / DAILY_MAX) });
+    return deal(picked, size);
   }
 
   function renderHome() {
     const studied = state.words.filter((w) => w.status !== "ignored");
-    const due = dueWords().length;
+    const due = dueWords().reduce((sum, w) => sum + cardsLeft(w), 0);
     const expr = studied.filter((w) => w.pos === "expr");
-    $("classInfo").textContent = due ? `${due} repasos te esperan, con alguna palabra nueva` : "Palabras nuevas y lo que estás aprendiendo";
+    $("classInfo").textContent = due ? `${due} tarjetas de repaso te esperan, con alguna palabra nueva` : "Palabras nuevas y lo que estás aprendiendo";
     $("exprInfo").textContent = `${expr.filter((w) => w.reps).length} de ${expr.length} empezadas`;
     $("goExpr").classList.toggle("hidden", !expr.length);
   }
@@ -1178,13 +1200,13 @@
   function progress(w) {
     if (w.status === "mastered") return { blue: 100, green: 100 };
     if (w.status === "known") return { blue: 100, green: 100 * REVIEW_STEPS.filter((d) => d < (w.interval || 0)).length / REVIEW_STEPS.length };
-    return { blue: w.status === "learning" ? 100 * Math.min(w.streak || 0, LEARN_HITS) / LEARN_HITS : 0, green: 0 };
+    return { blue: w.status === "learning" ? 100 * Math.min(1, (w.streak || 0) / LEARN_HITS, (w.days || 0) / LEARN_DAYS) : 0, green: 0 };
   }
   function progressText(w) {
-    if (!w.reps && w.status === "new") return `Primera vez. Se aprende con ${LEARN_HITS} aciertos.`;
+    if (!w.reps && w.status === "new") return `Primera vez. Se aprende con ${LEARN_HITS} aciertos en ${LEARN_DAYS} días distintos.`;
     if (w.status === "mastered") return "Dominada.";
     if (w.status === "known") return `Aprendida. Próximo repaso en ${Math.max(0, Math.ceil((w.due - now()) / DAY))} días.`;
-    return `Aprendiendo: ${w.streak || 0} de ${LEARN_HITS} aciertos.`;
+    return `Aprendiendo: ${w.streak || 0} de ${LEARN_HITS} aciertos, ${Math.min(w.days || 0, LEARN_DAYS)} de ${LEARN_DAYS} días.`;
   }
   function renderCardMeta(word, from) {
     const tag = !word.reps ? '<span class="badge new">Nueva</span>' : "";
@@ -1210,6 +1232,7 @@
         showNextCard();
   }
 
+  const ARTICLES = { fr: /^(l'|(le|la|les|un|une)\s+)/, de: /^(der|die|das|ein|eine)\s+/, it: /^(l'|un'|(il|lo|la|i|gli|le|un|uno|una)\s+)/, pt: /^(o|a|os|as|um|uma)\s+/, sv: /^(en|ett)\s+/ };
   const VOWEL = /^[aeiouyàâäéèêëîïôöùûüœ]/i;
   function withArticle(w) { // sustantivos: artículo (o género si hay h- o elisión dudosa)
     const lang = state.language?.id, vowelStart = /^[aeiouàèéìíîòóùú]/i.test(w.lemma);
@@ -1251,7 +1274,7 @@
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
 
-  $("diag").textContent = `v0.12.2 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
+  $("diag").textContent = `v0.13.0 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1289,7 +1312,7 @@
     // Palabras recién empezadas: pruebas fáciles; palabras ya conocidas: reconocer la palabra y escribirla.
     // Cuantos más aciertos, más probable es tener que escribirla.
     const hits = word.streak || 0;
-    const stage = word.status === "known" || word.status === "mastered" ? 3 : word.status !== "learning" || hits < 2 ? 0 : hits < 4 ? 1 : 2;
+    const stage = word.status === "known" || word.status === "mastered" ? 3 : word.status !== "learning" || hits < 3 ? 0 : hits < 6 ? 1 : 2;
     const base = { ...[{ choice: 5, tf: 3, reverse: 2, typing: 0 }, { choice: 3, tf: 2, reverse: 3, typing: 2 }, { choice: 1, tf: 0, reverse: 3, typing: 6 }, { choice: 0, tf: 0, reverse: 2, typing: 8 }][stage] };
     const tongue = { fr: "francés", de: "alemán", pt: "portugués", it: "italiano", sv: "sueco" }[state.language.id] || state.language.name;
     if (word.pos === "expr") base.typing = 0; // demasiadas traducciones válidas para corregirlas
@@ -1310,7 +1333,9 @@
       prompt.innerHTML = `<p class="muted small">¿Cómo se dice en ${tongue}? Escríbelo. Empieza por «${escapeHTML(word.lemma.slice(0, 1))}».</p><form id="answerForm"><input id="typedAnswer" class="field studyinput" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tu respuesta"> <button class="btn primary" type="submit">Comprobar</button></form>`;
       $("answerForm").addEventListener("submit", (event) => {
         event.preventDefault();
-        const clean = (v) => String(v || "").normalize("NFC").trim().toLowerCase().replace(/’/g, "'");
+        // No cuentan el artículo ni la marca de género: «usage», «l'usage» y «l'usage (m.)» valen.
+        const clean = (v) => String(v || "").normalize("NFC").trim().toLowerCase().replace(/’/g, "'")
+          .replace(/\s*\([mfn]\.?\)$/, "").replace(ARTICLES[state.language?.id] || /^$/, "").trim();
         const same = state.words.filter((w) => w.id === word.id || (w.es && w.es === word.es && w.pos === word.pos));
         submitAnswer(same.flatMap((w) => [w.lemma, withArticle(w)]).map(clean).includes(clean($("typedAnswer").value)));
       });
@@ -1332,7 +1357,6 @@
 
   // Registro diario de repasos (para el panel de progreso): { "2026-12-16": [intentos, aciertos] }
   const logKey = () => `vocab.log.${state.language?.id || "x"}`;
-  const dayKey = (ms = Date.now()) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey())) || {}; } catch (e) { return {}; } };
   function logReview(correct) {
     try {
@@ -1360,8 +1384,8 @@
     save();
     updateStatistics();
     renderCardMeta(word, before);
-    // Lo que aún se está aprendiendo vuelve en la sesión hasta aprenderlo (en Descubrir, solo si fallas).
-    if (word.status === "learning" && (state.mode !== "discover" || !correct)) state.queue.splice(Math.min(correct ? 6 : 3, state.queue.length), 0, word);
+    // Sin reinserciones: la cola ya trae las tarjetas de hoy. Si ya se ha aprendido, sobran las demás.
+    if (word.status === "known" && !learned) state.queue = state.queue.filter((w) => w !== word);
     $("promptArea").querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
     if (autoSpeak() && /^¿Cómo se dice/.test($("promptArea").querySelector(".muted")?.textContent || "")) speak(speechText(word));
     if (correct) { // acierto: salta sola a la siguiente
@@ -1389,7 +1413,7 @@
         const w = seen[Number(sel.dataset.s)].word, s = sel.value;
         if (s === w.status) return;
         w.status = s;
-        if (s === "learning") { w.due = now(); w.interval = 0; w.streak = 0; }
+        if (s === "learning") { w.due = now(); w.interval = 0; w.streak = 0; w.days = 0; w.shown = 0; }
         else if (s === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; }
         else if (s === "mastered") { w.interval = 60; w.due = 0; }
         else if (s === "new") { w.interval = 0; w.due = 0; w.reps = 0; }
@@ -1907,7 +1931,7 @@
   renderAll();
   initializeLanguages();
   window.App = {
-    state, save, renderCardMeta, textCoverage, dueWords, sessionSize, REVIEW_MAX, start: (mode) => startStudySession(mode),
+    state, save, renderCardMeta, textCoverage, dueWords, cardsLeft, sessionSize, start: (mode) => startStudySession(mode),
     startTheme: (lemmas) => { state.theme = new Set(lemmas); startStudySession("theme"); }
   };
 })();

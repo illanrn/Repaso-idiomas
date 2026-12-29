@@ -187,7 +187,7 @@
       v: 2,
       words: words.filter(touched).map((w) => manual(w) ? w : {
         id: w.id, lemma: w.lemma, status: w.status, due: w.due || 0, interval: w.interval || 0,
-        reps: w.reps || 0, lapses: w.lapses || 0, streak: w.streak || 0, days: w.days || 0, hitDay: w.hitDay || "", shown: w.shown || 0, shownDay: w.shownDay || ""
+        reps: w.reps || 0, lapses: w.lapses || 0, streak: w.streak || 0, shown: w.shown || 0, shownDay: w.shownDay || ""
       })
     };
   }
@@ -198,7 +198,7 @@
     return words.filter((w) => w && w.lemma && (manual(w) || (w.status && w.status !== "new") || w.reps || w.seen || w.due))
       .map((w) => manual(w) ? w : {
         id: w.id, lemma: w.lemma, status: w.status || "new", due: Number(w.due) || 0, interval: Number(w.interval) || 0,
-        reps: Number(w.reps || w.seen) || 0, lapses: Number(w.lapses) || 0, streak: Number(w.streak) || 0, days: Number(w.days) || 0, hitDay: w.hitDay || "", shown: Number(w.shown) || 0, shownDay: w.shownDay || ""
+        reps: Number(w.reps || w.seen) || 0, lapses: Number(w.lapses) || 0, streak: Number(w.streak) || 0, shown: Number(w.shown) || 0, shownDay: w.shownDay || ""
       });
   }
   const wordsOf = (parsed) => (Array.isArray(parsed) ? parsed : Array.isArray(parsed?.words) ? parsed.words : null);
@@ -415,8 +415,6 @@
       reps: Number(word.reps || word.seen) || 0,
       lapses: Number(word.lapses) || 0,
       streak: Number(word.streak) || 0,
-      days: Number(word.days) || 0,
-      hitDay: word.hitDay || "",
       shown: Number(word.shown) || 0,
       shownDay: word.shownDay || "",
       added: Boolean(word.added)
@@ -632,7 +630,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.12.2`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.2`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1127,8 +1125,10 @@
   // Repetición espaciada y sesión de estudio
   // ------------------------------------------------------------------------
   // Aprender va por aciertos; repasar lo aprendido va por días.
-  // Para aprender: LEARN_HITS aciertos en al menos LEARN_DAYS días distintos, con DAILY_MAX tarjetas por palabra y día.
-  const LEARN_HITS = 10, LEARN_DAYS = 4, DAILY_MAX = 3, REVIEW_STEPS = [3, 7, 15, 30];
+  // REGLAS DE APRENDIZAJE (cambiar aquí):
+  // cada acierto suma 1 de LEARN_HITS (10 = 10% por acierto), un fallo no suma ni resta,
+  // y cada palabra sale como máximo DAILY_MAX veces al día. REVIEW_STEPS: días entre repasos.
+  const LEARN_HITS = 10, DAILY_MAX = 3, REVIEW_STEPS = [3, 7, 15, 30];
   function dayKey(ms = Date.now()) { return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
   const shownToday = (w) => w.shownDay === dayKey() ? w.shown || 0 : 0;
   // Tarjetas que le quedan hoy: 3 si se está aprendiendo (o es nueva), 1 si es un repaso espaciado.
@@ -1149,12 +1149,15 @@
 
     if (!correct) {
       word.lapses = (word.lapses || 0) + 1;
-      if (learned) word.days = LEARN_DAYS - 2;
-      word.streak = learned ? LEARN_HITS - 4 : Math.max(0, (word.streak || 0) - 1);
+      // Fallar un repaso baja un escalón de REVIEW_STEPS (en el primero se queda).
+      if (learned) {
+        const prev = [...REVIEW_STEPS].reverse().find((days) => days < word.interval) || REVIEW_STEPS[0];
+        Object.assign(word, { status: "known", interval: prev, due: currentTime + prev * DAY });
+        return;
+      }
     } else if (!learned) {
       word.streak = (word.streak || 0) + 1;
-      if (word.hitDay !== dayKey()) Object.assign(word, { hitDay: dayKey(), days: (word.days || 0) + 1 });
-      if (word.streak >= LEARN_HITS && word.days >= LEARN_DAYS) {
+      if (word.streak >= LEARN_HITS) {
         Object.assign(word, { status: "known", interval: REVIEW_STEPS[0], due: currentTime + REVIEW_STEPS[0] * DAY });
         return;
       }
@@ -1163,7 +1166,7 @@
       Object.assign(word, next ? { interval: next, due: currentTime + next * DAY } : { status: "mastered", interval: 60, due: 0 });
       return;
     }
-    Object.assign(word, { status: "learning", interval: word.streak / 3, due: word.shown < DAILY_MAX ? currentTime : tomorrow });
+    Object.assign(word, { status: "learning", interval: (word.streak || 0) / 3, due: word.shown < DAILY_MAX ? currentTime : tomorrow });
   }
 
   const sessionSize = () => Number(localStorage.getItem("vocab.size")) || 20;
@@ -1200,20 +1203,14 @@
   function progress(w) {
     if (w.status === "mastered") return { blue: 100, green: 100 };
     if (w.status === "known") return { blue: 100, green: 100 * REVIEW_STEPS.filter((d) => d < (w.interval || 0)).length / REVIEW_STEPS.length };
-    return { blue: w.status === "learning" ? 100 * Math.min(1, (w.streak || 0) / LEARN_HITS, (w.days || 0) / LEARN_DAYS) : 0, green: 0 };
-  }
-  function progressText(w) {
-    if (!w.reps && w.status === "new") return `Primera vez. Se aprende con ${LEARN_HITS} aciertos en ${LEARN_DAYS} días distintos.`;
-    if (w.status === "mastered") return "Dominada.";
-    if (w.status === "known") return `Aprendida. Próximo repaso en ${Math.max(0, Math.ceil((w.due - now()) / DAY))} días.`;
-    return `Aprendiendo: ${w.streak || 0} de ${LEARN_HITS} aciertos, ${Math.min(w.days || 0, LEARN_DAYS)} de ${LEARN_DAYS} días.`;
+    return { blue: w.status === "learning" ? 100 * Math.min(1, (w.streak || 0) / LEARN_HITS) : 0, green: 0 };
   }
   function renderCardMeta(word, from) {
     const tag = !word.reps ? '<span class="badge new">Nueva</span>' : "";
     const kind = (word.pos === "expr" ? '<span class="badge expr">Expresión</span>' : "") + (!word.es && word.en ? '<span class="badge">Solo inglés</span>' : "");
     $("cardmeta").innerHTML = `<div>${tag}${kind}<span class="badge">${escapeHTML(word.level || "sin nivel")}</span></div>
-      <div class="mastery" role="img" aria-label="${progressText(word)}"><span class="blue" style="width:${(from || progress(word)).blue}%"></span><span class="green" style="width:${(from || progress(word)).green}%"></span></div>
-      <small>${progressText(word)}${word.lapses ? ` Fallos: ${word.lapses}.` : ""}</small>${window.Extras?.cardInfo(word) || ""}`;
+      <div class="mastery" role="img" aria-label="Progreso"><span class="blue" style="width:${(from || progress(word)).blue}%"></span><span class="green" style="width:${(from || progress(word)).green}%"></span></div>
+      ${window.Extras?.cardInfo(word) || ""}`;
     if (from) {
       const bars = $("cardmeta").querySelectorAll(".mastery span");
       void bars[0].offsetWidth; // fija el ancho anterior para que la transición se vea
@@ -1273,8 +1270,6 @@
   $("autoSpeak").addEventListener("change", () => localStorage.setItem("vocab.autoSpeak", $("autoSpeak").checked ? "1" : "0"));
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
   document.querySelectorAll("[data-speakoff]").forEach((el) => el.classList.toggle("hidden", !canSpeak));
-
-  $("diag").textContent = `v0.13.0 · ventana ${window.innerWidth}px · pantalla ${screen.width}px · ${window.__viewMode || "normal"}`;
 
   const firstOf = (value, n = 2) => String(value || "").split(";").map((s) => s.trim()).filter(Boolean).slice(0, n).join(" / ");
   const glossOf = (word) => firstOf(word.es) || firstOf(word.en);
@@ -1413,7 +1408,7 @@
         const w = seen[Number(sel.dataset.s)].word, s = sel.value;
         if (s === w.status) return;
         w.status = s;
-        if (s === "learning") { w.due = now(); w.interval = 0; w.streak = 0; w.days = 0; w.shown = 0; }
+        if (s === "learning") { w.due = now(); w.interval = 0; w.streak = 0; w.shown = 0; }
         else if (s === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; }
         else if (s === "mastered") { w.interval = 60; w.due = 0; }
         else if (s === "new") { w.interval = 0; w.due = 0; w.reps = 0; }

@@ -354,7 +354,6 @@ html { -webkit-text-size-adjust: 100%; }
 
 html.force-mobile .modal { max-height: calc(88vh / var(--z, 1)); }
 html.force-mobile .summary { max-height: none; }
-.diag { margin: 18px 0 0; color: var(--muted); font-size: 11px; text-align: center; }
 
 @media (max-width: 700px) { body[data-tab="study"] #overview, body[data-tab="test"] #overview { display: none; } }
 html.force-mobile body[data-tab="study"] #overview, html.force-mobile body[data-tab="test"] #overview { display: none; }

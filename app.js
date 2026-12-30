@@ -630,7 +630,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.4`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.6`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1173,27 +1173,27 @@
     Object.assign(word, { status: "learning", interval: (word.streak || 0) / 3, due: tomorrow });
   }
 
-  const sessionSize = () => Number(localStorage.getItem("vocab.size")) || 20;
+  const sessionSize = () => Number(localStorage.getItem("vocab.size") ?? 20); // preguntas de palabras nuevas; 0 = solo repaso
   function dueWords() {
     const end = new Date().setHours(24, 0, 0, 0);
     return state.words.filter((w) => w.reps && (w.status === "learning" || w.status === "known") && w.due < end && cardsLeft(w) > 0 && !isFunctionWord(w.lemma) && (w.es || w.en));
   }
 
   function selectStudyQueue() {
-    if (state.mode === "review") {
-      return spaced(dueWords().sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due));
-    }
-    const words = state.words.filter((w) => (state.mode !== "expr" || w.pos === "expr") && (state.mode !== "theme" || state.theme.has(w.lemma)) && w.status !== "ignored" && w.status !== "mastered" && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr) && cardsLeft(w) > 0 && !shownToday(w) && (state.mode !== "new" || w.status === "new"));
-    // La tanda son N preguntas: hasta 15 van sin repetir; con más, cada palabra vuelve como pronto 15 preguntas después.
-    const size = sessionSize(), distinct = Math.min(size, Math.max(MIN_GAP, Math.ceil(size / DAILY_MAX)));
-    return spaced(window.SRS.buildQueue(words, { mode: state.mode === "class" ? "class" : "discover", now: now(), seen: new Set(), size: distinct }), size);
+    // Una sola lógica: primero todos los repasos pendientes y después las preguntas nuevas elegidas.
+    const reviews = dueWords().sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due);
+    if (state.mode === "theme") return spaced(state.words.filter((w) => state.theme.has(w.lemma) && w.status !== "ignored" && !shownToday(w)), sessionSize() || 20);
+    const fresh = state.words.filter((w) => w.status === "new" && (state.mode !== "expr" || w.pos === "expr") && !shownToday(w) && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
+    const size = state.mode === "discover" ? sessionSize() || 20 : sessionSize(), distinct = Math.min(size, Math.max(MIN_GAP, Math.ceil(size / DAILY_MAX)));
+    const added = size ? window.SRS.buildQueue(fresh, { mode: "discover", now: now(), seen: new Set(), size: distinct }) : [];
+    return [...spaced(reviews), ...spaced(added, size)];
   }
 
   function renderHome() {
     const studied = state.words.filter((w) => w.status !== "ignored");
     const due = spaced(dueWords()).length;
-    const expr = studied.filter((w) => w.pos === "expr");
-    $("classInfo").textContent = due ? `${due} tarjetas de repaso te esperan, con alguna palabra nueva` : "Palabras nuevas y lo que estás aprendiendo";
+    $("classInfo").textContent = due ? `${due} preguntas de repaso y las nuevas que elijas` : "Elige cuántas preguntas nuevas";
+    const expr = state.words.filter((w) => w.pos === "expr" && w.status !== "ignored");
     $("exprInfo").textContent = `${expr.filter((w) => w.reps).length} de ${expr.length} empezadas`;
     $("goExpr").classList.toggle("hidden", !expr.length);
   }
@@ -1447,6 +1447,7 @@
     document.querySelector('[data-tab="study"]').click();
     startStudySession("class");
   });
+  $("sessionSize").addEventListener("change", (e) => localStorage.setItem("vocab.size", e.target.value));
   document.querySelectorAll("[data-start]").forEach((b) => b.addEventListener("click", () => startStudySession(b.dataset.start)));
   $("backHome").addEventListener("click", showHome);
 

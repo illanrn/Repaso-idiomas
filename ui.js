@@ -30,25 +30,16 @@
         <div class="week">${week.map((t) => `<span class="${log[key(t)] ? "on" : ""}">${"DLMXJVS"[new Date(t).getDay()]}</span>`).join("")}</div>
         <p class="muted">${week.filter((t) => log[key(t)]).length} de los últimos 7 días</p>
       </div>
-      ${due ? `<button class="cta" data-go="review">Repasar <b>${due}</b></button>` : ""}
-      <p class="muted">Preguntas con palabras nuevas</p><p>${[10, 20, 30, 50].map((n) => `<button class="btn" data-new="${n}">${n}</button>`).join(" ")}</p>
-      ${history ? "" : '<button class="btn" data-go="test">¿Ya sabes algo? Haz el test de nivel</button>'}
+      <button class="cta" data-go="study">Aprender</button>
       <div class="figures"><div><b>${known.toLocaleString("es-ES")}</b><span>palabras conocidas</span></div>
         <div><b>${words.filter((w) => w.status === "learning").length}</b><span>aprendiendo</span></div>
         <div><b>${window.App.textCoverage().toFixed(0)} %</b><span>de un texto medio</span></div></div>${forecast}${size}`;
     $("home").querySelectorAll("[data-go]").forEach((b) => { b.onclick = () => go(b.dataset.go); });
-    $("home").querySelectorAll("[data-new]").forEach((b) => { b.onclick = () => {
-      localStorage.setItem("vocab.size", b.dataset.new);
-      $("sessionSize").value = b.dataset.new;
-      go("new");
-    }; });
   }
   function go(what) {
     document.querySelector(`[data-tab="${what === "test" ? "test" : "study"}"]`).click();
-    if (what !== "test") window.App.start(what);
   }
   $("sessionSize").value = localStorage.getItem("vocab.size") || "20";
-  $("sessionSize").onchange = (e) => localStorage.setItem("vocab.size", e.target.value);
   $("goTest").onclick = () => go("test");
   if (navigator.canShare?.({ files: [new File(["x"], "x.txt", { type: "text/plain" })] })) $("share").classList.remove("hidden");
   $("share").onclick = () => { window.App.state.shareNext = true; $("export").click(); };

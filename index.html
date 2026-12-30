@@ -26,12 +26,12 @@
       window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
     })();
   </script>
-  <script src="tests.js?v=0.13.4" defer></script>
-  <script src="srs.js?v=0.13.4" defer></script>
-  <script src="app.js?v=0.13.4" defer></script>
-  <script src="conj.js?v=0.13.4" defer></script>
-  <script src="ui.js?v=0.13.4" defer></script>
-  <script src="extras.js?v=0.13.4" defer></script>
+  <script src="tests.js?v=0.13.6" defer></script>
+  <script src="srs.js?v=0.13.6" defer></script>
+  <script src="app.js?v=0.13.6" defer></script>
+  <script src="conj.js?v=0.13.6" defer></script>
+  <script src="ui.js?v=0.13.6" defer></script>
+  <script src="extras.js?v=0.13.6" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -117,7 +117,6 @@
         <label class="btn" for="backup">Restaurar copia<input class="file" id="backup" type="file" accept=".json,.txt"></label>
         <button class="btn" id="export">Exportar copia completa</button>
         <button class="btn hidden" id="share">Compartir copia</button></div>
-      <h3>Sesión</h3><label>Preguntas por tanda <select class="field" id="sessionSize"><option>5</option><option>10</option><option>20</option><option>30</option><option>50</option></select></label>
       <h3>Nivel</h3><button class="btn" id="goTest">Hacer el test de nivel</button>
       <details class="options"><summary>Avanzado: usar un diccionario TSV propio</summary><label class="btn" for="tsv">Importar TSV<input class="file" id="tsv" type="file" accept=".tsv,.csv,.txt"></label></details>
       </section>
@@ -126,6 +125,7 @@
       <div id="studyHome">
         <h2>¿Qué te apetece hoy?</h2>
         <div class="home">
+          <label>Preguntas nuevas <select class="field" id="sessionSize"><option>0</option><option>10</option><option selected>20</option><option>30</option><option>50</option></select></label>
           <button class="mode main" data-start="class"><b>Clase</b><span id="classInfo"></span></button>
           <button class="mode" data-start="discover"><b>Descubrir</b><span>Muchas palabras nuevas, sin final</span></button>
           <button class="mode expr" data-start="expr" id="goExpr"><b>Expresiones</b><span id="exprInfo"></span></button>

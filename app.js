@@ -187,7 +187,7 @@
       v: 2,
       words: words.filter(touched).map((w) => manual(w) ? w : {
         id: w.id, lemma: w.lemma, status: w.status, due: w.due || 0, interval: w.interval || 0,
-        reps: w.reps || 0, lapses: w.lapses || 0, streak: w.streak || 0, shown: w.shown || 0, shownDay: w.shownDay || ""
+        reps: w.reps || 0, lapses: w.lapses || 0, streak: w.streak || 0, shown: w.shown || 0, shownDay: w.shownDay || "", left: w.left || 0, planDay: w.planDay || ""
       })
     };
   }
@@ -198,7 +198,7 @@
     return words.filter((w) => w && w.lemma && (manual(w) || (w.status && w.status !== "new") || w.reps || w.seen || w.due))
       .map((w) => manual(w) ? w : {
         id: w.id, lemma: w.lemma, status: w.status || "new", due: Number(w.due) || 0, interval: Number(w.interval) || 0,
-        reps: Number(w.reps || w.seen) || 0, lapses: Number(w.lapses) || 0, streak: Number(w.streak) || 0, shown: Number(w.shown) || 0, shownDay: w.shownDay || ""
+        reps: Number(w.reps || w.seen) || 0, lapses: Number(w.lapses) || 0, streak: Number(w.streak) || 0, shown: Number(w.shown) || 0, shownDay: w.shownDay || "", left: Number(w.left) || 0, planDay: w.planDay || ""
       });
   }
   const wordsOf = (parsed) => (Array.isArray(parsed) ? parsed : Array.isArray(parsed?.words) ? parsed.words : null);
@@ -417,6 +417,8 @@
       streak: Number(word.streak) || 0,
       shown: Number(word.shown) || 0,
       shownDay: word.shownDay || "",
+      left: Number(word.left) || 0,
+      planDay: word.planDay || "",
       added: Boolean(word.added)
     };
   }
@@ -630,7 +632,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.6`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.7`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1132,7 +1134,14 @@
   function dayKey(ms = Date.now()) { return new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
   const shownToday = (w) => w.shownDay === dayKey() ? w.shown || 0 : 0;
   // Tarjetas que le quedan hoy: 3 si se está aprendiendo (o es nueva), 1 si es un repaso espaciado.
-  const cardsLeft = (w) => Math.max(0, (w.status === "known" ? 1 : DAILY_MAX) - shownToday(w));
+  const cardsLeft = (w) => Math.max(0, Math.min((w.status === "known" ? 1 : DAILY_MAX) - shownToday(w), w.planDay === dayKey() ? w.left : DAILY_MAX));
+  function plan(cards) { // apunta cuántas tarjetas le tocan hoy a cada palabra
+    const count = new Map();
+    cards.forEach((w) => count.set(w, (count.get(w) || 0) + 1));
+    count.forEach((n, w) => Object.assign(w, { left: n, planDay: dayKey() }));
+    save();
+    return cards;
+  }
   // Reparte preguntas: una palabra solo se repite si han pasado al menos MIN_GAP preguntas.
   const MIN_GAP = 15;
   function spaced(words, limit = Infinity) {
@@ -1150,6 +1159,7 @@
     word.last = currentTime;
     word.shown = shownToday(word) + 1;
     word.shownDay = dayKey();
+    word.left = word.planDay === dayKey() ? Math.max(0, word.left - 1) : 0;
 
     if (!correct) {
       word.lapses = (word.lapses || 0) + 1;
@@ -1170,7 +1180,7 @@
       Object.assign(word, next ? { interval: next, due: currentTime + next * DAY } : { status: "mastered", interval: 60, due: 0 });
       return;
     }
-    Object.assign(word, { status: "learning", interval: (word.streak || 0) / 3, due: tomorrow });
+    Object.assign(word, { status: "learning", interval: (word.streak || 0) / 3, due: word.left ? currentTime : tomorrow });
   }
 
   const sessionSize = () => Number(localStorage.getItem("vocab.size") ?? 20); // preguntas de palabras nuevas; 0 = solo repaso
@@ -1182,17 +1192,17 @@
   function selectStudyQueue() {
     // Una sola lógica: primero todos los repasos pendientes y después las preguntas nuevas elegidas.
     const reviews = dueWords().sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due);
-    if (state.mode === "theme") return spaced(state.words.filter((w) => state.theme.has(w.lemma) && w.status !== "ignored" && !shownToday(w)), sessionSize() || 20);
+    if (state.mode === "theme") return plan(spaced(state.words.filter((w) => state.theme.has(w.lemma) && w.status !== "ignored" && !shownToday(w)), sessionSize() || 20));
     const fresh = state.words.filter((w) => w.status === "new" && (state.mode !== "expr" || w.pos === "expr") && !shownToday(w) && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
     const size = state.mode === "discover" ? sessionSize() || 20 : sessionSize(), distinct = Math.min(size, Math.max(MIN_GAP, Math.ceil(size / DAILY_MAX)));
     const added = size ? window.SRS.buildQueue(fresh, { mode: "discover", now: now(), seen: new Set(), size: distinct }) : [];
-    return [...spaced(reviews), ...spaced(added, size)];
+    return plan([...spaced(reviews), ...spaced(added, size)]);
   }
 
   function renderHome() {
     const studied = state.words.filter((w) => w.status !== "ignored");
     const due = spaced(dueWords()).length;
-    $("classInfo").textContent = due ? `${due} preguntas de repaso y las nuevas que elijas` : "Elige cuántas preguntas nuevas";
+    $("classInfo").textContent = `${due} de repaso + ${sessionSize()} nuevas`;
     const expr = state.words.filter((w) => w.pos === "expr" && w.status !== "ignored");
     $("exprInfo").textContent = `${expr.filter((w) => w.reps).length} de ${expr.length} empezadas`;
     $("goExpr").classList.toggle("hidden", !expr.length);
@@ -1447,7 +1457,7 @@
     document.querySelector('[data-tab="study"]').click();
     startStudySession("class");
   });
-  $("sessionSize").addEventListener("change", (e) => localStorage.setItem("vocab.size", e.target.value));
+  $("sessionSize").addEventListener("change", (e) => { localStorage.setItem("vocab.size", e.target.value); showHome(); });
   document.querySelectorAll("[data-start]").forEach((b) => b.addEventListener("click", () => startStudySession(b.dataset.start)));
   $("backHome").addEventListener("click", showHome);
 

@@ -38,7 +38,7 @@
   }
 
   // Teclas para las letras francesas, bajo cualquier casilla de respuesta.
-  const addAccents = () => document.querySelectorAll('#promptArea input:not([type=checkbox]), #drill input').forEach((input) => {
+  const addAccents = () => document.querySelectorAll('#promptArea input:not([type=checkbox]):not([type=radio]), #drill input').forEach((input) => {
     if (input.dataset.accents || $("languageSelect").value !== "fr") return;
     input.dataset.accents = "1";
     const row = document.createElement("div");

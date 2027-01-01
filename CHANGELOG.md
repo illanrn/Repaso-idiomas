@@ -3,6 +3,7 @@
 Formato: MAYOR.MENOR.PARCHE. Menor: funciones nuevas. Parche: arreglos. 1.0.0: primera versión estable para otras personas.
 La numeración anterior a 0.8.0 está reconstruida a partir del historial.
 
+- 0.14.0 (01/01): en francés se elige el artículo al escribir (le/la, o un/une ante vocal o h), sin l’ ni (m./f.). Fonética junto a las palabras en francés; audio oculto mientras daría la respuesta.
 - 0.13.7 (30/12): dejar una tanda a medias ya no borra las repeticiones pendientes.
 - 0.13.6 (30/12): vuelven «Descubrir» y «Expresiones».
 - 0.13.5 (29/12): inicio con un solo botón, «Aprender», y una sola lógica: repasos y nuevas elegidas.

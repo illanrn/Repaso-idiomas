@@ -632,7 +632,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.13.7`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.14.0`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1244,7 +1244,7 @@
 
   const ARTICLES = { fr: /^(l'|(le|la|les|un|une)\s+)/, de: /^(der|die|das|ein|eine)\s+/, it: /^(l'|un'|(il|lo|la|i|gli|le|un|uno|una)\s+)/, pt: /^(o|a|os|as|um|uma)\s+/, sv: /^(en|ett)\s+/ };
   const VOWEL = /^[aeiouyàâäéèêëîïôöùûüœ]/i;
-  function withArticle(w) { // sustantivos: artículo (o género si hay h- o elisión dudosa)
+  function withArticle(w) { // sustantivos: artículo; en francés, un/une si le/la se elidiría
     const lang = state.language?.id, vowelStart = /^[aeiouàèéìíîòóùú]/i.test(w.lemma);
     if (lang === "de") return { nm: "der", nf: "die", nn: "das" }[w.pos] ? `${{ nm: "der", nf: "die", nn: "das" }[w.pos]} ${w.lemma}` : w.lemma;
     if (lang === "sv") return { nc: "en", nn: "ett" }[w.pos] ? `${{ nc: "en", nn: "ett" }[w.pos]} ${w.lemma}` : w.lemma;
@@ -1255,12 +1255,15 @@
     }
     if (w.pos !== "nm" && w.pos !== "nf") return w.lemma;
     const m = w.pos === "nm";
-    if (/^h/i.test(w.lemma)) return `${w.lemma} (${m ? "m." : "f."})`;
-    return VOWEL.test(w.lemma) ? `l’${w.lemma} (${m ? "m." : "f."})` : `${m ? "le" : "la"} ${w.lemma}`;
+    return `${frArticles(w)[m ? 0 : 1]} ${w.lemma}`;
   }
+  // Nunca l’: ante vocal o h se usa un/une, que sí muestra el género.
+  const frArticles = (w) => /^h/i.test(w.lemma) || VOWEL.test(w.lemma) ? ["un", "une"] : ["le", "la"];
+  const ipaText = (w) => { const p = String(w.pronunciation || "").replace(/^[\/\[]|[\/\]]$/g, "").trim(); return p ? `/${p}/` : ""; };
+  const ipaHTML = (w) => ipaText(w) ? ` <span class="ipa">${escapeHTML(ipaText(w))}</span>` : "";
   // Voz: síntesis integrada del navegador (speechSynthesis). La voz la pone el dispositivo; no hay API ni coste.
   const canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
-  const speechText = (w) => withArticle(w).replace(/\s*\([mfn]\.\)$/, "").replace("’", "'");
+  const speechText = (w) => withArticle(w).replace("’", "'");
   function voiceAvailable() {
     if (!canSpeak) return false;
     const voices = speechSynthesis.getVoices(), prefix = (state.language?.locale || "").slice(0, 2).toLowerCase();
@@ -1278,7 +1281,7 @@
     speechSynthesis.speak(utterance);
   }
   const autoSpeak = () => canSpeak && $("autoSpeak").checked;
-  if (canSpeak) { speechSynthesis.onvoiceschanged = () => { $("speakBtn").classList.toggle("hidden", !voiceAvailable() || !state.current); }; }
+  if (canSpeak) { speechSynthesis.onvoiceschanged = () => { $("speakBtn").classList.toggle("hidden", !voiceAvailable() || !state.current || (!state.answered && !!$("answerForm"))); }; }
   $("autoSpeak").checked = localStorage.getItem("vocab.autoSpeak") === "1";
   $("autoSpeak").addEventListener("change", () => localStorage.setItem("vocab.autoSpeak", $("autoSpeak").checked ? "1" : "0"));
   $("speakBtn").addEventListener("click", () => state.current && speak(speechText(state.current)));
@@ -1309,7 +1312,6 @@
     $("studycount").textContent = state.mode === "discover" ? `${state.seen.size} vistas` : `Quedan ${state.queue.length + 1} tarjetas`;
     renderCardMeta(word);
     $("studyControls").classList.add("hidden");
-    $("speakBtn").classList.toggle("hidden", !voiceAvailable());
     renderExercise(word);
   }
 
@@ -1329,23 +1331,30 @@
     const mode = roll > 0 ? enabled.find((m) => (roll -= weights[m]) < 0) : enabled[Math.floor(Math.random() * enabled.length)];
     const prompt = $("promptArea");
     if (autoSpeak() && mode !== "reverse" && mode !== "typing") speak(speechText(word));
-    const choiceButtons = (items, label, isCorrect) => {
-      prompt.innerHTML = `<p class="muted small">${label}</p><div class="choices">${items.map((t, i) => `<button class="choice" data-i="${i}">${i + 1}. ${escapeHTML(t)}</button>`).join("")}</div>`;
+    const choiceButtons = (items, label, isCorrect, words) => {
+      prompt.innerHTML = `<p class="muted small">${label}</p><div class="choices">${items.map((t, i) => `<button class="choice" data-i="${i}">${i + 1}. ${escapeHTML(t)}${words ? ipaHTML(words[i]) : ""}</button>`).join("")}</div>`;
       prompt.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => { const ok = isCorrect(Number(b.dataset.i)); b.classList.add(ok ? "right" : "wrong"); submitAnswer(ok); }));
     };
+    // Fonética y audio solo si la palabra está a la vista; si no, darían la respuesta.
+    const hidden = mode === "typing" || mode === "reverse";
+    $("speakBtn").classList.toggle("hidden", hidden || !voiceAvailable());
+    $("cardipa").textContent = hidden ? "" : ipaText(word);
     $("cardword").textContent = withArticle(word);
     if (mode === "typing") {
       // Se muestra el significado y se escribe la palabra; la pista distingue entre sinónimos.
       const gloss = glossOf(word);
+      const gendered = state.language.id === "fr" && (word.pos === "nm" || word.pos === "nf");
       $("cardword").textContent = gloss;
-      prompt.innerHTML = `<p class="muted small">¿Cómo se dice en ${tongue}? Escríbelo. Empieza por «${escapeHTML(word.lemma.slice(0, 1))}».</p><form id="answerForm"><input id="typedAnswer" class="field studyinput" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tu respuesta"> <button class="btn primary" type="submit">Comprobar</button></form>`;
+      prompt.innerHTML = `<p class="muted small">¿Cómo se dice en ${tongue}? Escríbelo. Empieza por «${escapeHTML(word.lemma.slice(0, 1))}».</p><form id="answerForm">${gendered ? `<fieldset class="genders" aria-label="Artículo">${frArticles(word).map((a, i) => `<label><input type="radio" name="gender" value="${i ? "nf" : "nm"}" required><span>${a}</span></label>`).join("")}</fieldset>` : ""}<input id="typedAnswer" class="field studyinput" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tu respuesta"> <button class="btn primary" type="submit">Comprobar</button></form>`;
       $("answerForm").addEventListener("submit", (event) => {
         event.preventDefault();
         // No cuentan el artículo ni la marca de género: «usage», «l'usage» y «l'usage (m.)» valen.
         const clean = (v) => String(v || "").normalize("NFC").trim().toLowerCase().replace(/’/g, "'")
           .replace(/\s*\([mfn]\.?\)$/, "").replace(ARTICLES[state.language?.id] || /^$/, "").trim();
         const same = state.words.filter((w) => w.id === word.id || (w.es && w.es === word.es && w.pos === word.pos));
-        submitAnswer(same.flatMap((w) => [w.lemma, withArticle(w)]).map(clean).includes(clean($("typedAnswer").value)));
+        const gender = prompt.querySelector('[name="gender"]:checked')?.value;
+        const valid = gendered ? same.filter((w) => w.pos === gender) : same;
+        submitAnswer(valid.flatMap((w) => [w.lemma, withArticle(w)]).map(clean).includes(clean($("typedAnswer").value)));
       });
       $("typedAnswer").focus();
     } else if (mode === "tf") {
@@ -1356,7 +1365,7 @@
     } else if (mode === "reverse") {
       const options = sample([word, ...distractors(word, 3)], 4);
       $("cardword").textContent = glossOf(word);
-      choiceButtons(options.map(withArticle), `¿Cómo se dice en ${tongue}?`, (i) => options[i].id === word.id);
+      choiceButtons(options.map(withArticle), `¿Cómo se dice en ${tongue}?`, (i) => options[i].id === word.id, options);
     } else {
       const options = sample([word, ...distractors(word, 3)], 4);
       choiceButtons(options.map(glossOf), "Selecciona la traducción correcta.", (i) => options[i].id === word.id);
@@ -1396,17 +1405,19 @@
     if (word.status === "known" && !learned) state.queue = state.queue.filter((w) => w !== word);
     $("promptArea").querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
     if (autoSpeak() && /^¿Cómo se dice/.test($("promptArea").querySelector(".muted")?.textContent || "")) speak(speechText(word));
+    $("speakBtn").classList.toggle("hidden", !voiceAvailable()); // ya respondida: se puede escuchar
     if (correct) { // acierto: salta sola a la siguiente
-      $("feedback").innerHTML = `<strong class="correct">Correcto</strong>`;
+      $("feedback").innerHTML = `<strong class="correct">Correcto</strong><br><b>${escapeHTML(withArticle(word))}</b>${ipaHTML(word)}`;
       setTimeout(() => { if (state.current === word) showNextCard(); }, 1100);
       return;
     }
-    $("feedback").innerHTML = `<strong class="incorrect">Incorrecto</strong><br><b>${escapeHTML(withArticle(word))}</b> · ${escapeHTML(word.es || "")} · ${escapeHTML(word.en || "")}`;
+    $("feedback").innerHTML = `<strong class="incorrect">Incorrecto</strong><br><b>${escapeHTML(withArticle(word))}</b>${ipaHTML(word)} · ${escapeHTML(word.es || "")} · ${escapeHTML(word.en || "")}`;
     $("afterAnswer").classList.remove("hidden");
     $("continueStudy").focus();
   }
 
   function renderSessionSummary() {
+    $("cardipa").textContent = "";
     const seen = [...state.seen.values()];
     $("studycount").textContent = "Sesión terminada";
     $("cardword").textContent = seen.length ? `${seen.filter((s) => s.ok).length}/${seen.length} aciertos` : "No hay palabras pendientes";

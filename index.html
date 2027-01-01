@@ -26,12 +26,12 @@
       window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
     })();
   </script>
-  <script src="tests.js?v=0.13.7" defer></script>
-  <script src="srs.js?v=0.13.7" defer></script>
-  <script src="app.js?v=0.13.7" defer></script>
-  <script src="conj.js?v=0.13.7" defer></script>
-  <script src="ui.js?v=0.13.7" defer></script>
-  <script src="extras.js?v=0.13.7" defer></script>
+  <script src="tests.js?v=0.14.0" defer></script>
+  <script src="srs.js?v=0.14.0" defer></script>
+  <script src="app.js?v=0.14.0" defer></script>
+  <script src="conj.js?v=0.14.0" defer></script>
+  <script src="ui.js?v=0.14.0" defer></script>
+  <script src="extras.js?v=0.14.0" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -147,6 +147,7 @@
         <div class="studybox">
         <div class="muted small" id="studycount">Preparando sesión…</div>
         <div class="studyword" id="cardword">Importa la lista</div>
+        <div class="muted ipa" id="cardipa"></div>
         <button class="btn speak hidden" id="speakBtn" aria-label="Escuchar la palabra"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#speaker"/></svg>Escuchar</button>
         <div class="muted" id="cardmeta"></div>
         <div id="promptArea"></div>

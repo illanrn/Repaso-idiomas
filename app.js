@@ -14,6 +14,9 @@
   const LANGUAGES_URL = "data/languages.json";
   let pageSize = Number(localStorage.getItem("vocab.pageSize")) || 50;
   const DAY = 24 * 60 * 60 * 1000;
+  // Ninguna palabra conocida tarda más de MAX_DAYS en volver a repasarse.
+  const MAX_DAYS = 30;
+  const spreadDue = () => Date.now() + Math.ceil(Math.random() * MAX_DAYS) * DAY;
 
   const state = {
     words: [],
@@ -522,6 +525,11 @@
       else if (word.status !== "new") state.orphans.push(word);
     }
 
+    const limit = Date.now() + MAX_DAYS * DAY;
+    for (const w of state.words) {
+      if (w.status === "known" && (!w.due || w.due > limit)) Object.assign(w, { due: spreadDue(), reps: w.reps || 1 });
+    }
+
     state.words.sort((a, b) => (a.rank || Infinity) - (b.rank || Infinity));
     state.page = 0;
     save({ markDirty });
@@ -642,7 +650,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.14.2`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.14.3`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -793,7 +801,7 @@
   function setStatus(w, status) {
     w.status = status;
     if (status === "learning") { w.due = now(); w.interval = Math.min(w.interval || 0, 3); w.reps = w.reps || 1; }
-    else if (status === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; w.reps = w.reps || 1; }
+    else if (status === "known") { w.interval = Math.min(MAX_DAYS, Math.max(7, w.interval || 0)); w.due = now() + w.interval * DAY; w.reps = w.reps || 1; }
     else if (status === "mastered") { w.interval = 60; w.due = 0; }
     else if (status === "new") { w.interval = 0; w.due = 0; w.reps = 0; w.streak = 0; }
   }
@@ -1438,7 +1446,7 @@
         if (s === w.status) return;
         w.status = s;
         if (s === "learning") { w.due = now(); w.interval = 0; w.streak = 0; w.shown = 0; }
-        else if (s === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; }
+        else if (s === "known") { w.interval = Math.min(MAX_DAYS, Math.max(7, w.interval || 0)); w.due = now() + w.interval * DAY; }
         else if (s === "mastered") { w.interval = 60; w.due = 0; }
         else if (s === "new") { w.interval = 0; w.due = 0; w.reps = 0; w.streak = 0; }
       });
@@ -1722,7 +1730,7 @@
     $("placementRunner").classList.add("hidden");
     $("placementResult").classList.remove("hidden");
     $("placementResult").innerHTML = `<div class="placement-result-head"><h3>Tu frontera está cerca de la palabra n.º ${nf(cut)}</h3>
-      <p>Es una estimación por muestreo${next ? ` (nivel aproximado: ${escapeHTML(levelOf(next) || "—")})` : ""}. Hasta el puesto ${nf(Math.round(cut * 0.6))} quedan como dominadas; de ahí a la frontera, como conocidas, con repasos repartidos en seis meses. Las que has marcado y las posteriores, como nuevas.</p></div>
+      <p>Es una estimación por muestreo${next ? ` (nivel aproximado: ${escapeHTML(levelOf(next) || "—")})` : ""}. Hasta el puesto ${nf(Math.round(cut * 0.6))} quedan como dominadas; de ahí a la frontera, como conocidas, con repasos repartidos en un mes. Las que has marcado y las posteriores, como nuevas.</p></div>
       <div class="placement-controls"><button class="btn primary" id="applyPlacement">Aplicar a mi vocabulario</button>
       <button class="btn" id="restartPlacement">Repetir</button></div>`;
     $("applyPlacement").addEventListener("click", applyPlacementResult);
@@ -1739,7 +1747,7 @@
       if (!unknown && word.rank <= placement.cut * 0.6) {
         Object.assign(word, { status: "mastered", interval: 60, due: 0, reps: Math.max(1, word.reps || 0) });
       } else if (!unknown && word.rank <= placement.cut) {
-        Object.assign(word, { status: "known", interval: 30, due: now() + Math.ceil(Math.random() * 180) * DAY, reps: Math.max(1, word.reps || 0) });
+        Object.assign(word, { status: "known", interval: 30, due: spreadDue(), reps: Math.max(1, word.reps || 0) });
       } else {
         Object.assign(word, { status: "new", interval: 0, due: 0, reps: 0 });
       }

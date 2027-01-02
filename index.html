@@ -26,12 +26,12 @@
       window.addEventListener("resize", function () { if (screen.width !== lastWidth) { lastWidth = screen.width; adapt(); } });
     })();
   </script>
-  <script src="tests.js?v=0.14.0" defer></script>
-  <script src="srs.js?v=0.14.0" defer></script>
-  <script src="app.js?v=0.14.0" defer></script>
-  <script src="conj.js?v=0.14.0" defer></script>
-  <script src="ui.js?v=0.14.0" defer></script>
-  <script src="extras.js?v=0.14.0" defer></script>
+  <script src="tests.js?v=0.14.1" defer></script>
+  <script src="srs.js?v=0.14.1" defer></script>
+  <script src="app.js?v=0.14.1" defer></script>
+  <script src="conj.js?v=0.14.1" defer></script>
+  <script src="ui.js?v=0.14.1" defer></script>
+  <script src="extras.js?v=0.14.1" defer></script>
 </head>
 <body>
   <main class="shell">
@@ -61,17 +61,6 @@
       <button class="tab" data-tab="profile"><svg class="ico" aria-hidden="true"><use href="assets/icons.svg#profile"/></svg><span>Perfil</span></button>
       <button class="tab hidden" data-tab="test">Test inicial</button>
     </nav>
-
-    <section id="overview" class="hidden">
-      <div class="stats">
-        <div class="stat"><small>En vocabulario</small><div class="num" id="total">0</div></div>
-        <div class="stat"><small>Dominadas</small><div class="num" id="knownN">0</div></div>
-        <div class="stat"><small>Conocidas</small><div class="num" id="knownOnlyN">0</div></div>
-        <div class="stat"><small>Aprendiendo</small><div class="num" id="learningN">0</div></div>
-        <div class="stat"><small>No conocidas</small><div class="num" id="newN">0</div></div>
-      </div>
-      <div class="bar"><span id="progress" style="width:0"></span></div>
-    </section>
 
     <section id="words" class="hidden panel">
       <div class="between">
@@ -196,7 +185,6 @@
         <div class="between placement-controls">
           <p id="placementHint" class="hint">Marca las palabras que no conoces y evalúa este nivel.</p>
           <button class="btn primary" id="submitPlacement">Evaluar este nivel</button>
-          <button class="btn primary hidden" id="continuePlacement">Siguiente etapa</button>
         </div>
         <div id="placementFeedback" class="placement-feedback hidden" aria-live="polite"></div>
       </div>

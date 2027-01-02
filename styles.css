@@ -355,8 +355,6 @@ html { -webkit-text-size-adjust: 100%; }
 html.force-mobile .modal { max-height: calc(88vh / var(--z, 1)); }
 html.force-mobile .summary { max-height: none; }
 
-@media (max-width: 700px) { body[data-tab="study"] #overview, body[data-tab="test"] #overview { display: none; } }
-html.force-mobile body[data-tab="study"] #overview, html.force-mobile body[data-tab="test"] #overview { display: none; }
 
 html[data-lang="de"] { --blue: #b45309; } html[data-lang="de"] .logo { background: #3b2a14; }
 html[data-lang="sv"] { --blue: #0369a1; } html[data-lang="sv"] .logo { background: #0b3b57; }
@@ -447,7 +445,6 @@ html.force-mobile .dash-two { gap: 16px; }
 html.force-mobile .seg { flex-wrap: wrap; }
 html.force-mobile .seg .btn,html.force-mobile .langtabs .btn { flex: 1 1 auto; }
 html.force-mobile .dash-next .btn { width: 100%; }
-html.force-mobile body[data-tab="study"] #overview,html.force-mobile body[data-tab="test"] #overview { display: none; }
 html.force-mobile .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 html.force-mobile table { min-width: 560px; }
 html.force-mobile td,html.force-mobile th { white-space: nowrap; }

@@ -34,13 +34,21 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
 
+  // Con memoria: buscar, guardar y clasificar normalizan los mismos textos miles de veces.
+  const normalized = new Map();
   function normalize(value) {
-    return String(value || "")
-      .toLocaleLowerCase(state.language?.locale || "fr")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[’']/g, "'")
-      .trim();
+    const text = String(value || "");
+    let result = normalized.get(text);
+    if (result === undefined) {
+      result = text
+        .toLocaleLowerCase(state.language?.locale || "fr")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[’']/g, "'")
+        .trim();
+      normalized.set(text, result);
+    }
+    return result;
   }
 
   function now() {
@@ -108,7 +116,7 @@
     appelait: "appeler", appelaient: "appeler", appelé: "appeler",
     vend: "vendre", vends: "vendre", vendent: "vendre", vendait: "vendre",
     vendaient: "vendre", répond: "répondre", réponds: "répondre",
-    répondent: "répondre", répondait: "répondre", répondait: "répondre",
+    répondent: "répondre", répondait: "répondre",
     ferai: "faire", fera: "faire", feront: "faire", ferait: "faire",
     peux: "pouvoir", peut: "pouvoir", pouvons: "pouvoir", pouvez: "pouvoir",
     peuvent: "pouvoir", pouvait: "pouvoir", pouvaient: "pouvoir", pu: "pouvoir",
@@ -121,7 +129,7 @@
     dis: "dire", dit: "dire", disons: "dire", dites: "dire", disent: "dire",
     disait: "dire", disaient: "dire", vu: "voir", vois: "voir", voit: "voir",
     voyons: "voir", voyez: "voir", voient: "voir", voyait: "voir",
-    savaient: "savoir", venu: "venir", venue: "venir", viennent: "venir",
+    venu: "venir", venue: "venir", viennent: "venir",
     viens: "venir", vient: "venir", venons: "venir", venez: "venir",
     venait: "venir", venaient: "venir", prend: "prendre", prends: "prendre",
     prenons: "prendre", prenez: "prendre", prennent: "prendre", prenait: "prendre",
@@ -129,7 +137,7 @@
     met: "mettre", mettons: "mettre", mettent: "mettre", mettait: "mettre",
     écrit: "écrire", écris: "écrire", écrivons: "écrire", écrivent: "écrire",
     écrivait: "écrire", lu: "lire", lis: "lire", lit: "lire", lisons: "lire",
-    lisent: "lire", disait: "dire", sommes: "être"
+    lisent: "lire",
   };
 
   // Verbos habituales usados para validar las reglas morfológicas sencillas.
@@ -566,6 +574,7 @@
 
     const requestToken = ++state.loadToken;
     state.language = language;
+    normalized.clear();
     state.words = [];
     formsMap = new Map();
     state.page = 0;
@@ -616,11 +625,12 @@
           try {
             const res = await fetch(new URL(language.corrections, document.baseURI).href, { cache: "no-cache" });
             const rows = res.ok ? (await res.text()).split(/\r?\n/).slice(1) : [];
-            const fixes = new Map(rows.map((r) => r.split("\t")).map(([lemma, es, en]) => [wordKey(lemma), { es, en }]));
+            const fixes = new Map(rows.map((r) => r.split("\t")).map(([lemma, es, en, pos]) => [wordKey(lemma), { es, en, pos }]));
             imported.forEach((w) => {
               const fix = fixes.get(wordKey(w.lemma));
               if (fix?.es) w.es = fix.es.trim();
               if (fix?.en) w.en = fix.en.trim();
+              if (fix?.pos?.trim()) w.pos = fix.pos.trim(); // género que no corresponde a la traducción
             });
           } catch (e) { console.warn("No se pudieron cargar las correcciones:", e); }
         }
@@ -632,7 +642,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.14.0`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.14.1`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -652,7 +662,7 @@
     console.warn(`No se pudo cargar el vocabulario ${language.name}. ${details}`);
     const warning = `<div class="empty"><strong>No se ha podido cargar el TSV de ${escapeHTML(language.name)}.</strong><br>Rutas probadas: ${escapeHTML((language.files || [language.file]).join(", "))}.<br>${escapeHTML(details)}<br>Comprueba el nombre del archivo dentro de <code>data/</code> y que la cabecera tenga una columna <code>lemma</code>, <code>word</code>, <code>mot</code> o <code>term</code>.</div>`;
     if (state.words.length) {
-      renderAll();
+      renderTable();
       $("tablearea").insertAdjacentHTML("afterbegin", warning);
       $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras guardadas localmente; TSV no disponible`;
     } else {
@@ -721,22 +731,15 @@
     return state.words.find((word) => word.id === id);
   }
 
-  function updateStatistics() {
-    const count = (status) => state.words.filter((word) => word.status === status).length;
-    $("total").textContent = state.words.length.toLocaleString("es-ES");
-    $("knownN").textContent = count("mastered").toLocaleString("es-ES");
-    $("knownOnlyN").textContent = count("known").toLocaleString("es-ES");
-    $("learningN").textContent = count("learning").toLocaleString("es-ES");
-    $("newN").textContent = count("new").toLocaleString("es-ES");
-    $("progress").style.width = `${state.words.length ? (count("known") + count("mastered")) / state.words.length * 100 : 0}%`;
-  }
-
+  // Solo se dibuja la pantalla visible; las demás se dibujan al abrirlas.
+  let tableStale = true;
+  const visibleTab = (id) => !$(id).classList.contains("hidden");
   function renderAll() {
-    updateStatistics();
-    renderTable();
+    tableStale = true;
+    if (visibleTab("words")) renderTable();
     updateExportButton();
     renderHome();
-    window.UI?.home();
+    if (visibleTab("home")) window.UI?.home();
   }
 
   const COLS = [["rank", "#"], ["lemma", "Palabra"], ["pronunciation", "Pronunciación"], ["pos", "Categoría"], ["type", "Tipo"], ["level", "Nivel"], ["es", "Español"], ["en", "Inglés"]];
@@ -792,7 +795,7 @@
     if (status === "learning") { w.due = now(); w.interval = Math.min(w.interval || 0, 3); w.reps = w.reps || 1; }
     else if (status === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; w.reps = w.reps || 1; }
     else if (status === "mastered") { w.interval = 60; w.due = 0; }
-    else if (status === "new") { w.interval = 0; w.due = 0; w.reps = 0; }
+    else if (status === "new") { w.interval = 0; w.due = 0; w.reps = 0; w.streak = 0; }
   }
   function bindSelection() {
     state.selected ||= new Set();
@@ -818,6 +821,7 @@
   }
 
   function renderTable() {
+    tableStale = false;
     const query = normalize($("search").value);
     const statusFilter = ui.status, levelFilter = ui.level;
     const sortMode = $("sort").value;
@@ -880,12 +884,10 @@
     $("next").disabled = state.page >= pageCount - 1;
   }
 
-  ["search", "sort", "hideFunction"].forEach((id) => {
-    $(id).addEventListener(id === "search" ? "input" : "change", () => {
-      state.page = 0;
-      renderTable();
-    });
-  });
+  let searchTimer = 0;
+  const refilter = () => { state.page = 0; renderTable(); };
+  $("search").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(refilter, 200); });
+  ["sort", "hideFunction"].forEach((id) => $(id).addEventListener("change", refilter));
   $("prev").addEventListener("click", () => { state.page--; renderTable(); });
   $("next").addEventListener("click", () => { state.page++; renderTable(); });
 
@@ -894,9 +896,8 @@
     if (!select) return;
     const word = findWordById(select.dataset.status);
     if (!word) return;
-    word.status = select.value;
+    setStatus(word, select.value);
     save();
-    updateStatistics();
   });
 
   $("tablearea").addEventListener("click", (event) => {
@@ -965,14 +966,17 @@
       if (event.target.id === "modalBackdrop") closeModal();
     });
     $("saveWordStatus").addEventListener("click", () => {
-      word.status = $("modalStatus").value;
+      const status = $("modalStatus").value;
+      if (status !== word.status) setStatus(word, status);
       save();
       renderAll();
       closeModal();
     });
     $("removeWord").addEventListener("click", () => {
       if (!confirm("¿Eliminar esta palabra del vocabulario?")) return;
-      state.words = state.words.filter((item) => item.id !== word.id);
+      // Las del diccionario volverían al recargar: se omiten. Las añadidas a mano se borran.
+      if (word.added || String(word.id).startsWith("user_")) state.words = state.words.filter((item) => item.id !== word.id);
+      else setStatus(word, "ignored");
       save();
       renderAll();
       closeModal();
@@ -1195,7 +1199,7 @@
     if (state.mode === "theme") return plan(spaced(state.words.filter((w) => state.theme.has(w.lemma) && w.status !== "ignored" && !shownToday(w)), sessionSize() || 20));
     const fresh = state.words.filter((w) => w.status === "new" && (state.mode !== "expr" || w.pos === "expr") && !shownToday(w) && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
     const size = state.mode === "discover" ? sessionSize() || 20 : sessionSize(), distinct = Math.min(size, Math.max(MIN_GAP, Math.ceil(size / DAILY_MAX)));
-    const added = size ? window.SRS.buildQueue(fresh, { mode: "discover", now: now(), seen: new Set(), size: distinct }) : [];
+    const added = size ? window.SRS.newWords(fresh, distinct) : [];
     return plan([...spaced(reviews), ...spaced(added, size)]);
   }
 
@@ -1399,7 +1403,6 @@
       state.seen.set(word.id, { word, ok: correct });
     }
     save();
-    updateStatistics();
     renderCardMeta(word, before);
     // Sin reinserciones: la cola ya trae las tarjetas de hoy. Si ya se ha aprendido, sobran las demás.
     if (word.status === "known" && !learned) state.queue = state.queue.filter((w) => w !== word);
@@ -1435,7 +1438,7 @@
         if (s === "learning") { w.due = now(); w.interval = 0; w.streak = 0; w.shown = 0; }
         else if (s === "known") { w.interval = Math.max(7, w.interval || 0); w.due = now() + w.interval * DAY; }
         else if (s === "mastered") { w.interval = 60; w.due = 0; }
-        else if (s === "new") { w.interval = 0; w.due = 0; w.reps = 0; }
+        else if (s === "new") { w.interval = 0; w.due = 0; w.reps = 0; w.streak = 0; }
       });
       save(); renderAll();
       $("promptArea").innerHTML = `<p class="correct">Estados guardados.</p>`;
@@ -1630,7 +1633,6 @@
     $("placementReadings").querySelectorAll("[data-placement-word]").forEach((el) => placement.visible.add(el.dataset.placementWord));
     $("placementHint").textContent = "Marca todas las palabras que no conoces (en cualquier lectura). Después calcula tu nivel.";
     $("placementFeedback").classList.add("hidden");
-    $("continuePlacement").classList.add("hidden");
     $("submitPlacement").classList.remove("hidden");
     $("submitPlacement").disabled = false;
     $("submitPlacement").textContent = "Continuar";
@@ -1711,18 +1713,6 @@
     return Math.round(cut / 50) * 50;
   }
 
-  function continuePlacementTest() {
-    const placement = state.placement;
-    if (!placement) return;
-    if (placement.finished) {
-      renderPlacementResult();
-      return;
-    }
-    placement.stageIndex += 1;
-    renderPlacementStage();
-    window.scrollTo({ top: $("test").offsetTop, behavior: "smooth" });
-  }
-
   function renderPlacementResult() {
     const { cut } = state.placement;
     const nf = (n) => Number(n).toLocaleString("es-ES");
@@ -1764,7 +1754,6 @@
   });
   $("startPlacement").addEventListener("click", startPlacementTest);
   $("submitPlacement").addEventListener("click", submitPlacementStage);
-  $("continuePlacement").addEventListener("click", continuePlacementTest);
 
   // ------------------------------------------------------------------------
   // Panel de progreso
@@ -1834,8 +1823,7 @@
   const chartX = (n, max) => 34 + 316 * n / max, chartY = (p) => 170 - 1.6 * p;
   const nf = (n) => n.toLocaleString("es-ES");
 
-  function coverageChart() {
-    const { curve, mine, known, max, cuts } = coverageData();
+  function coverageChart({ curve, mine, known, max, cuts }) {
     const x = (n) => chartX(n, max), y = chartY;
     const at = [...new Set([...Array.from({ length: 201 }, (_, i) => Math.round(max * i / 200)), mine])].sort((a, b) => a - b);
     return `<h3>Palabras que sabes y texto que entiendes</h3>
@@ -1850,10 +1838,9 @@
       <p id="covInfo" class="covinfo">Tú: ${nf(known)} palabras → ${curve[mine].toFixed(0)} % de un texto</p>
       <p class="muted">Toca y desliza por el gráfico. La línea supone que se aprenden por orden de frecuencia${mine < known * 0.9 ? `; como te faltan algunas muy frecuentes, tu punto equivale a las ${nf(mine)} primeras` : ""}.</p>`;
   }
-  function bindChart() {
+  function bindChart({ curve, max }) {
     const svg = $("covChart");
     if (!svg) return;
-    const { curve, max } = coverageData();
     const move = (event) => {
       const box = svg.getBoundingClientRect(), px = (event.clientX - box.left) * 360 / box.width;
       const n = Math.round(Math.max(0, Math.min(1, (px - 34) / 316)) * max / 50) * 50;
@@ -1880,6 +1867,7 @@
     const fresh = state.words.filter((w) => w.status === "new" && levelOf(w) === work.level && !isFunctionWord(w.lemma) && (w.es || w.en)).length;
     const known = state.words.filter((w) => w.status === "known" || w.status === "mastered");
     const coverage = textCoverage();
+    const chart = coverageData();
     const log = readLog(), today = dayKey(), todayEntry = log[today] || [0, 0];
     let streak = 0;
     for (let k = log[today] ? 0 : 1; log[dayKey(Date.now() - k * DAY)]; k++) streak++;
@@ -1898,7 +1886,7 @@
         <div class="mastery wide"><span style="width:${100 * solid(work)}%"></span></div>
         <p>En un texto medio conoces el <b>${coverage.toFixed(0)} %</b> de las palabras</p>
         <button class="btn primary" id="dashStudy">Seguir aprendiendo</button></div>
-      ${coverageChart()}
+      ${coverageChart(chart)}
       <h3>Palabras por nivel y estado</h3>
       <div class="legend">${DASH_STATES.map(([s, n]) => `<span><i class="dot s-${s}"></i>${n}</span>`).join("")}</div>
       ${byLevel.map((l) => `<div class="hrow"><b>${l.level}</b><div class="hbar" style="width:${dashView === "pct" ? 100 : Math.max(4, Math.round((l.total / max) * 100))}%">${DASH_STATES.map(([s, n]) => l.counts[s] ? `<span class="s-${s}" style="flex:${l.counts[s]}" title="${n}: ${nf(l.counts[s])}">${dashView === "pct" ? Math.round((l.counts[s] / l.total) * 100) + (l.counts[s] / l.total > 0.07 ? "%" : "") : l.counts[s] / l.total > 0.12 ? nf(l.counts[s]) : ""}</span>` : "").join("")}</div><small class="muted">${nf(l.total)}</small></div>`).join("")}
@@ -1917,7 +1905,7 @@
       <div class="seg">${WORD_VIEWS.map(([v, t]) => `<button class="btn ${wordView === v ? "primary" : ""}" data-wview="${v}">${t}</button>`).join("")}</div>
       ${wordTable()}
 `;
-    bindChart();
+    bindChart(chart);
     drawHeatmap("heat", "heatTip", state.words.filter((w) => w.pos !== "expr"));
     drawHeatmap("heatExpr", "heatExprTip", state.words.filter((w) => w.pos === "expr").sort((a, b) => String(a.level).localeCompare(String(b.level)) || a.lemma.localeCompare(b.lemma, "fr")));
     $("dashBody").querySelectorAll("[data-dlang]").forEach((b) => b.addEventListener("click", async () => {
@@ -1939,8 +1927,8 @@
         $(sectionId).classList.toggle("hidden", sectionId !== button.dataset.tab);
       });
       document.body.dataset.tab = button.dataset.tab;
-      $("overview").classList.add("hidden");
       if (button.dataset.tab === "home") window.UI?.home();
+      if (button.dataset.tab === "words" && tableStale) renderTable();
       if (button.dataset.tab === "dashboard") renderDashboard();
     });
   });

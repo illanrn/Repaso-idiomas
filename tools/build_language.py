@@ -88,13 +88,60 @@ def read(src, lang, side, words, formof):
             if g and not re.match(r"(forma|plural|femenino|participio|primera|segunda|tercera) .*\bde\b", g, re.I): glosses.append(g)
         if not glosses: continue
         key = word if word[:1].isupper() and lang == "de" else word.lower()
-        w = words.setdefault(key.lower(), {"word": key, "pos": "", "es": [], "en": [], "ipa": ""})
+        w = words.setdefault(key.lower(), {"word": key, "pos": "", "es": [], "en": []})
         w[side].extend(g for g in glosses if g not in w[side])
         if not w["pos"]:
             tags = set(e.get("tags", [])) | {t for s in e.get("senses", []) for t in s.get("tags", [])}
             p = POS.get(pos, "expr" if " " in word else "")
             w["pos"] = next((GENDER[t] for t in GENDER if t in tags), p) if p == "n" else p
-        w["ipa"] = w["ipa"] or next((x["ipa"].strip("/[]") for x in e.get("sounds", []) if x.get("ipa")), "")
+
+# Símbolos admitidos por idioma: una transcripción con otros se descarta y se prueba la siguiente.
+# Los idiomas sin entrada aquí se aceptan tal cual.
+IPA_OK = {"fr": set("aɑeɛəiouyøœɔpbtdkɡfvszʃʒmnɲŋlʁjɥwh\u0303\u0361 .‿()-")}
+
+def clean_ipa(ipa, lang):
+    """Normaliza detalles de notación; devuelve "" si no vale para el idioma."""
+    ipa = ipa.strip().strip("/[]\\").strip()
+    if lang not in IPA_OK: return ipa
+    for old, new in (("ˈ", ""), ("ˌ", ""), ("ː", ""), ("g", "ɡ"), ("r", "ʁ"), ("ʀ", "ʁ")):
+        ipa = ipa.replace(old, new)
+    return ipa if set(unicodedata.normalize("NFD", ipa)) <= IPA_OK[lang] else ""
+
+def set_pronunciation(rows, lang, sources):
+    """Rellena la fonética. Las fuentes van de más a menos fiable; si ninguna vale, queda vacía."""
+    pending = {}
+    for row in rows: pending.setdefault(row["lemma"].lower(), []).append(row)
+    total, used = len(pending), []
+    for name, src in sources:
+        found = 0
+        try:
+            for e in entries(src, lang):
+                key = e["word"].lower()
+                if key not in pending: continue
+                ipa = next(filter(None, (clean_ipa(x.get("ipa", ""), lang) for x in e.get("sounds", []))), "")
+                if not ipa: continue
+                for row in pending.pop(key): row["pronunciation"] = ipa
+                found += 1
+        except OSError as err:
+            print(f"Fonética: sin la fuente {name} ({err}).", file=sys.stderr)
+        used.append(f"{name} {found}")
+    # Sin dato en ninguna fuente: se conserva la anterior solo si es válida.
+    for group in pending.values():
+        for row in group: row["pronunciation"] = clean_ipa(row.get("pronunciation") or "", lang)
+    print(f"Fonética ({total} palabras): " + ", ".join(used) + f", sin fuente {len(pending)}", file=sys.stderr)
+
+def ipa_sources(lang, a):
+    return [("wiktionary propio", a.own_file or OWN_URL.format(l=lang)),
+            ("wiktionary inglés", a.en_file or EN_URL.format(n=NAMES[lang])),
+            ("wiktionary español", a.es_file)]
+
+def only_pronunciation(lang, a):
+    """Actualiza solo la columna de fonética; el resto del diccionario no cambia."""
+    path = f"data/{lang}.tsv"
+    rows = load_tsv(path)
+    columns = list(rows[0])
+    set_pronunciation(rows, lang, ipa_sources(lang, a))
+    save_tsv(path, columns, rows)
 
 def load_tsv(path):
     if not os.path.exists(path): return []
@@ -152,12 +199,13 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("langs", nargs="*", metavar="lang")
     ap.add_argument("--keep", type=int, default=20000); ap.add_argument("--reset-levels", action="store_true")
     ap.add_argument("--es-file", default=ES_URL); ap.add_argument("--en-file"); ap.add_argument("--own-file")
+    ap.add_argument("--solo-fonetica", action="store_true")
     a = ap.parse_args()
     if set(a.langs) - set(NAMES): sys.exit("Languages: " + ", ".join(NAMES))
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # works from any folder
     for lang in a.langs or [l for l in NAMES if os.path.exists(f"data/{l}.tsv")]:
         print(f"== {lang}", file=sys.stderr)
-        build(lang, a)
+        only_pronunciation(lang, a) if a.solo_fonetica else build(lang, a)
 
 def build(lang, a):
     words, formof = {}, {}
@@ -186,8 +234,10 @@ def build(lang, a):
         level = next(l for limit, l in CUTS if rank <= limit)
         rows.append({"rank": rank, "lemma": w["word"], "per_million": round(freq[key], 3), "pos": w["pos"],
                      "level": level if a.reset_levels else prev.get("level") or level,
-                     "es": short(w["es"]), "en": short(w["en"]), "pronunciation": w["ipa"] or prev.get("pronunciation", ""),
+                     "es": short(w["es"]), "en": short(w["en"]), "pronunciation": prev.get("pronunciation", ""),
                      "definition_fr": prev.get("definition_fr", "")})
+
+    set_pronunciation(rows, lang, ipa_sources(lang, a))
 
     # Expresiones: van al final del mismo TSV (pos = expr, sin rango). Las que ya estaban no se tocan.
     exprs = [r for r in old.values() if r.get("pos") == "expr"]

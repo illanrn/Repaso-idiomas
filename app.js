@@ -642,7 +642,7 @@
         language.loadedFile = file;
         mergeVocabulary(imported, { markDirty: false });
         resetPlacementTestUI();
-        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.14.1`;
+        $("languageSubtitle").textContent = `${language.name} · ${state.words.length.toLocaleString("es-ES")} palabras · ${file} · v0.14.2`;
         $("cardword").textContent = "Todo listo";
         $("cardmeta").textContent = "Pulsa «Empezar sesión» para repasar y aprender palabras nuevas.";
         console.info(`Vocabulario ${language.name} cargado: ${imported.length} palabras desde ${file}.`);
@@ -1195,7 +1195,9 @@
 
   function selectStudyQueue() {
     // Una sola lógica: primero todos los repasos pendientes y después las preguntas nuevas elegidas.
-    const reviews = dueWords().sort((a, b) => window.SRS.weakness(b) - window.SRS.weakness(a) || a.due - b.due);
+    // Los repasos de dificultad parecida (mismo tramo de 0,25) se barajan para no repetir siempre la secuencia.
+    const order = new Map(dueWords().map((w) => [w, [Math.round(window.SRS.weakness(w) * 4), Math.random()]]));
+    const reviews = [...order.keys()].sort((a, b) => order.get(b)[0] - order.get(a)[0] || order.get(a)[1] - order.get(b)[1]);
     if (state.mode === "theme") return plan(spaced(state.words.filter((w) => state.theme.has(w.lemma) && w.status !== "ignored" && !shownToday(w)), sessionSize() || 20));
     const fresh = state.words.filter((w) => w.status === "new" && (state.mode !== "expr" || w.pos === "expr") && !shownToday(w) && !isFunctionWord(w.lemma) && (w.es || w.en || w.definition_fr));
     const size = state.mode === "discover" ? sessionSize() || 20 : sessionSize(), distinct = Math.min(size, Math.max(MIN_GAP, Math.ceil(size / DAILY_MAX)));
